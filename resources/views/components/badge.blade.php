@@ -14,9 +14,9 @@
     };
 @endphp
 
-<span {{ $attributes->merge(['class' => "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-token-sm text-xs font-semibold border {$variantClasses}"]) }}>
+<span {{ $attributes->merge(['class' => "inline-flex items-center gap-1.5 px-2.5 py-1 rounded-token-sm text-xs font-bold leading-snug border {$variantClasses}"]) }}>
     @if($icon)
-        <x-icon :name="$icon" class="w-3.5 h-3.5 shrink-0" />
+        <x-icon :name="$icon" class="w-4 h-4 shrink-0" />
     @endif
     <span>{{ $slot }}</span>
 </span>

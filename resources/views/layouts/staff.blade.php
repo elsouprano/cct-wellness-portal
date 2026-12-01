@@ -84,6 +84,8 @@
             :portal-label="$isCounselor ? 'Staff Portal' : 'System Admin Portal'"
             :mobile-title="$isCounselor ? 'CCT Staff Portal' : 'CCT System Admin Portal'"
             :role-label="$staffRoleLabel"
+            :full-width="$fullWidth ?? false"
+            :compact-chrome="$compactChrome ?? false"
         >
             <x-slot name="navigation">
                 @if($isCounselor)

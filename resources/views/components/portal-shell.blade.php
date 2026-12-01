@@ -4,7 +4,23 @@
     'roleLabel' => '',
     'profileHref' => null,
     'fitViewport' => false,
+    'fullWidth' => false,
+    'compactChrome' => false,
 ])
+
+@php
+    $containerWidthClass = $fullWidth ? 'max-w-[1440px]' : 'max-w-7xl';
+    $headerContainerClasses = $fitViewport
+        ? "px-5 py-2.5 {$containerWidthClass} mx-auto"
+        : ($compactChrome
+            ? "px-4 sm:px-6 lg:px-6 py-2.5 lg:py-3 {$containerWidthClass} mx-auto"
+            : "px-4 sm:px-6 py-4 lg:py-5 lg:px-8 {$containerWidthClass} mx-auto");
+    $mainPaddingClasses = $fitViewport
+        ? 'overflow-hidden flex flex-col p-2 sm:p-3 lg:p-3.5'
+        : ($compactChrome
+            ? 'overflow-y-auto p-4 sm:p-5 lg:px-6 lg:py-5'
+            : 'overflow-y-auto p-4 sm:p-6 lg:p-8');
+@endphp
 
 <a href="#main-content" class="skip-link">Skip to main content</a>
 
@@ -94,15 +110,15 @@
         <!-- Page Header -->
         @isset($header)
             <header class="{{ $fitViewport ? 'hidden lg:block' : '' }} bg-surface border-b border-border shrink-0 shadow-2xs relative z-20">
-                <div class="{{ $fitViewport ? 'px-5 py-2.5 max-w-7xl mx-auto' : 'px-4 sm:px-6 py-4 lg:py-5 lg:px-8 max-w-7xl mx-auto' }}">
+                <div class="{{ $headerContainerClasses }}">
                     {{ $header }}
                 </div>
             </header>
         @endisset
 
         <!-- Main scrollable area -->
-        <main id="main-content" tabindex="-1" class="flex-1 min-h-0 {{ $fitViewport ? 'overflow-hidden flex flex-col p-2 sm:p-3 lg:p-3.5' : 'overflow-y-auto p-4 sm:p-6 lg:p-8' }} focus:outline-none">
-            <div class="max-w-7xl w-full mx-auto {{ $fitViewport ? 'flex-1 min-h-0 flex flex-col' : '' }}">
+        <main id="main-content" tabindex="-1" class="flex-1 min-h-0 {{ $mainPaddingClasses }} focus:outline-none">
+            <div class="{{ $containerWidthClass }} w-full mx-auto {{ $fitViewport ? 'flex-1 min-h-0 flex flex-col' : '' }}">
                 {{ $slot }}
             </div>
         </main>

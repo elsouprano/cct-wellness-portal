@@ -226,17 +226,35 @@ class VerificationAndFlaggedRedesignTest extends TestCase
         $verificationWithGrouped = $this->actingAs($this->admin)->get(route('staff.inventory.show', $submission));
         $verificationWithGrouped->assertOk();
         $verificationWithGrouped->assertSee('Assessment Scores &amp; Interpretations', false);
-        $verificationWithGrouped->assertSee('Interpreted Clinical &amp; Screening Scales', false);
-        $verificationWithGrouped->assertSee('Instrument &amp; Subscale Totals', false);
+        $verificationWithGrouped->assertSee('Depression Anxiety Stress Scales (DASS-21)');
         $verificationWithGrouped->assertSee('data-category="big_five"', false);
         $verificationWithGrouped->assertSee('data-subscale="Extraversion"', false);
         $verificationWithGrouped->assertDontSee('>Recorded<', false);
+        $verificationWithGrouped->assertDontSee('Raw reference totals');
+        $verificationWithGrouped->assertSee('max-w-[1440px]', false);
+        $verificationWithGrouped->assertSee('overscroll-contain', false);
+        $verificationWithGrouped->assertSee('lg:h-[calc(100dvh-14.25rem)]', false);
+        $verificationWithGrouped->assertSee('Overview &amp; Guidance', false);
 
-        // Student Profile Overview & Responses tab also share actionable guidance + unified response viewer
+        // Verify 2-column grid DOM structure (no stray closing div breaking xl:col-span-5 / xl:col-span-7)
+        $dom = new \DOMDocument();
+        @$dom->loadHTML($verificationWithGrouped->getContent());
+        $xpath = new \DOMXPath($dom);
+        $col5 = $xpath->query("//div[contains(@class, 'xl:grid-cols-12')]/div[contains(@class, 'xl:col-span-5')]");
+        $col7 = $xpath->query("//div[contains(@class, 'xl:grid-cols-12')]/div[contains(@class, 'xl:col-span-7')]");
+        $responsesInWorkspace = $xpath->query("//div[contains(@x-data, 'activeMainTab')]//div[@id='student-responses']");
+        $this->assertSame(1, $col5->length);
+        $this->assertSame(1, $col7->length);
+        $this->assertSame(1, $responsesInWorkspace->length);
+
+        // Student Profile Overview & Responses tab also share wide layout, actionable guidance + unified response viewer
         $profile = $this->actingAs($this->admin)->get(route('staff.students.show', $this->student));
         $profile->assertOk();
+        $profile->assertSee('max-w-[1440px]', false);
+        $profile->assertSee('overscroll-contain', false);
         $profile->assertSee('Counseling Interpretation &amp; Recommended Next Steps', false);
         $profile->assertSee('Priority Counseling Follow-up');
+        $profile->assertSee('Latest Scoring Results');
         $profile->assertSee('Student Questionnaire Responses');
         $profile->assertSee('ARS Prompt One');
     }
