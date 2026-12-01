@@ -96,6 +96,7 @@ Route::middleware(['auth', 'verified', 'counselor_or_admin'])->group(function ()
     // Flagged Responses Dedicated Page
     Route::get('/flagged-responses', [FlaggedResponseController::class, 'index'])->name('staff.flags.index');
     Route::patch('/flagged-responses/{flag}/review', [FlaggedResponseController::class, 'toggleReview'])->name('staff.flags.review');
+    Route::patch('/flagged-responses/submissions/{submission}/review', [FlaggedResponseController::class, 'reviewSubmission'])->name('staff.flags.review-submission');
 
     // Student Directory
     Route::get('/manage/students', [StudentController::class, 'index'])->name('staff.students.index');

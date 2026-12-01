@@ -172,7 +172,7 @@ class StudentController extends Controller
             $responseCategories = $latestSubmission->responses->pluck('category')->unique()->filter()->values()->all();
 
             if ($academicYearModel && ! empty($responseCategories)) {
-                $inventoryConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs'])
+                $inventoryConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
                     ->where('academic_year_id', $academicYearModel->id)
                     ->whereIn('name', $responseCategories)
                     ->orderBy('display_order')
@@ -181,7 +181,7 @@ class StudentController extends Controller
 
             if ($inventoryConfig->isEmpty()) {
                 $yearLevel = $student->year_level ?? '3rd';
-                $query = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs'])
+                $query = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
                     ->forYearLevel($yearLevel, $academicYearModel?->id)
                     ->orderBy('display_order');
 
@@ -194,6 +194,14 @@ class StudentController extends Controller
                 }
             }
 
+            if ($student->year_level) {
+                $inventoryConfig = $inventoryConfig->sortBy(function ($cat) use ($student) {
+                    $assignment = $cat->yearLevelAssignments->firstWhere('year_level', $student->year_level);
+
+                    return $assignment?->display_order ?? $cat->display_order;
+                })->values();
+            }
+
             foreach ($latestSubmission->responses as $response) {
                 $cat = $inventoryConfig->firstWhere('name', $response->category);
                 if ($cat) {
@@ -201,8 +209,23 @@ class StudentController extends Controller
                 }
             }
 
-            $responsesByCategory = $latestSubmission->responses->groupBy('category');
+            $groupedResponses = $latestSubmission->responses->groupBy('category');
+            $responsesByCategory = collect();
+            foreach ($inventoryConfig as $cat) {
+                if ($groupedResponses->has($cat->name)) {
+                    $responsesByCategory->put($cat->name, $groupedResponses->get($cat->name)->sortBy('item_number')->values());
+                }
+            }
+            foreach ($groupedResponses as $catKey => $items) {
+                if (! $responsesByCategory->has($catKey)) {
+                    $responsesByCategory->put($catKey, $items->sortBy('item_number')->values());
+                }
+            }
         }
+
+        $counselingGuidance = $latestSubmission
+            ? \App\Support\CounselingGuidanceHelper::summarize($latestSubmission)
+            : null;
 
         $whitelistedKeys = ['search', 'status', 'program', 'year_level', 'section', 'submission_status', 'per_page', 'page'];
         $filtersWhitelist = array_filter(
@@ -215,11 +238,12 @@ class StudentController extends Controller
             : route('staff.students.index');
 
         return view('staff.students.show', compact(
-            'student', 
-            'latestSubmission', 
+            'student',
+            'latestSubmission',
             'sortedScores',
-            'responsesByCategory', 
+            'responsesByCategory',
             'inventoryConfig',
+            'counselingGuidance',
             'backUrl',
             'filtersWhitelist'
         ));

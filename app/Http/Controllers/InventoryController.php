@@ -59,8 +59,11 @@ class InventoryController extends Controller
             $upcomingSchedule = AssessmentSchedule::getUpcomingForUser($user, $currentYear->id);
 
             return view('inventory.closed', [
-                'message' => $upcomingSchedule ? 'The assessment is not currently open.' : 'No assessment window is scheduled for you.',
-                'schedule' => $upcomingSchedule
+                'noScheduleSet' => !$upcomingSchedule,
+                'message' => $upcomingSchedule
+                    ? 'The assessment is not currently open.'
+                    : 'The Guidance and Counseling Office has not yet set an assessment schedule for your program and year level. Please check back once your schedule is announced.',
+                'schedule' => $upcomingSchedule,
             ]);
         }
 

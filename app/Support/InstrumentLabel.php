@@ -71,6 +71,23 @@ class InstrumentLabel
         return static::$cache[$normalized] = static::humanize($code);
     }
 
+    /**
+     * Resolve a concise display label (e.g. acronym in parentheses) for tight UI chips.
+     */
+    public static function short(?string $code, ?QuestionCategory $category = null): string
+    {
+        $full = static::for($code, $category);
+        if ($full === '') {
+            return '';
+        }
+
+        if (preg_match('/\(([^()]{2,22})\)\s*$/', $full, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return $full;
+    }
+
     protected static function lookupDbDisplayName(string $normalized): ?string
     {
         if (static::$dbDisplayNames === null) {

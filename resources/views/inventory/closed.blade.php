@@ -1,4 +1,4 @@
-@section('title', 'Assessment Closed')
+@section('title', !empty($noScheduleSet) ? 'No Schedule Set' : 'Assessment Closed')
 <x-app-layout>
     <x-slot name="header">
         <h2 class="font-heading font-semibold text-xl text-foreground leading-tight">
@@ -8,12 +8,19 @@
 
     <div class="max-w-2xl mx-auto">
         <div class="bg-white rounded-2xl border border-border p-5 sm:p-8 text-center shadow-xs">
-            <div class="mx-auto h-16 w-16 bg-primary/10 rounded-full flex items-center justify-center mb-5">
-                <svg class="h-8 w-8 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8V7a4 4 0 00-8 0v4h8z" />
-                </svg>
-            </div>
-            <h3 class="text-xl sm:text-2xl font-heading font-bold text-foreground">Assessment Closed</h3>
+            @if(!empty($noScheduleSet))
+                <div class="mx-auto h-16 w-16 bg-muted rounded-full border border-border flex items-center justify-center mb-5">
+                    <x-icon name="calendar" class="h-8 w-8 text-muted-foreground" />
+                </div>
+                <h3 class="text-xl sm:text-2xl font-heading font-bold text-foreground">No Inventory Schedule Set</h3>
+            @else
+                <div class="mx-auto h-16 w-16 bg-primary/10 rounded-full flex items-center justify-center mb-5">
+                    <svg class="h-8 w-8 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8V7a4 4 0 00-8 0v4h8z" />
+                    </svg>
+                </div>
+                <h3 class="text-xl sm:text-2xl font-heading font-bold text-foreground">Assessment Closed</h3>
+            @endif
             <p class="mt-2 text-foreground/70 text-sm sm:text-base max-w-lg mx-auto break-words">
                 {{ $message ?? 'The assessment is not currently open for your year level and program.' }}
             </p>

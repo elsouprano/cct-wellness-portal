@@ -86,6 +86,11 @@
             font-style: italic;
             margin-top: 5px;
         }
+        .tone-danger { color: #991b1b; }
+        .tone-warning { color: #92400e; }
+        .tone-success { color: #166534; }
+        .tone-info { color: #1e3a8a; }
+        .tone-neutral { color: #334155; }
     </style>
 </head>
 <body>
@@ -97,7 +102,13 @@
         <!-- Assume a logo exists at public/images/guidance-logo.png -->
         <h2 class="mb-1">CCT Guidance and Counseling Services Unit</h2>
         <h1 class="mb-1">Student Individual Inventory</h1>
-        <p>Academic Year: <strong>{{ $submission->academic_year }}</strong> | Year Level: <strong>{{ $submission->user?->year_level ?? 'N/A' }} Year</strong></p>
+        @php
+            $rawYearLevel = trim((string) ($submission->user?->year_level ?? ''));
+            $yearLevelLabel = $rawYearLevel !== ''
+                ? (str_contains(strtolower($rawYearLevel), 'year') ? $rawYearLevel : $rawYearLevel . ' Year')
+                : 'N/A';
+        @endphp
+        <p>Academic Year: <strong>{{ $submission->academic_year }}</strong> | Year Level: <strong>{{ $yearLevelLabel }}</strong></p>
     </div>
 
     <div class="section-title">Student Information</div>
@@ -167,42 +178,56 @@
         <p>Student: {{ $submission->user?->last_name ?? 'N/A' }}, {{ $submission->user?->first_name ?? 'N/A' }} | ID: {{ $submission->user?->student_id ?? 'N/A' }}</p>
     </div>
 
+    @php
+        $categoryMap = isset($categories) ? $categories->keyBy('name') : collect();
+    @endphp
+
     @foreach($scoresByCategory as $categoryName => $scores)
+        @php
+            $categoryModel = $categoryMap->get($categoryName);
+            $isDassCategory = str_contains(strtolower((string) $categoryName), 'dass');
+        @endphp
         <div class="section-title">{{ \App\Support\InstrumentLabel::for($categoryName) }}</div>
         <table>
             <thead>
                 <tr>
-                    <th style="width: 40%;">Subscale / Metric</th>
-                    <th style="width: 20%;">Raw Score</th>
-                    @if(str_contains(strtolower($categoryName), 'dass'))
-                        <th style="width: 20%;">Scaled Score</th>
+                    <th style="width: 36%;">Subscale / Metric</th>
+                    <th style="width: {{ $isDassCategory ? '16%' : '22%' }};">Raw Score</th>
+                    @if($isDassCategory)
+                        <th style="width: 16%;">Scaled Score</th>
                     @endif
-                    <th style="width: 20%;">Interpretation</th>
+                    <th style="width: {{ $isDassCategory ? '32%' : '42%' }};">Interpretation</th>
                 </tr>
             </thead>
             <tbody>
                 @foreach($scores as $score)
+                    @php
+                        $resolved = \App\Support\ScoreInterpretationHelper::resolve($score, $categoryModel, $scores);
+                        $toneClass = 'tone-' . ($resolved['tone'] ?? 'neutral');
+                    @endphp
                     <tr>
-                        <td>{{ $score->subscale_name ?: 'Total' }}</td>
+                        <td>{{ \App\Support\ScoreInterpretationHelper::formatSubscale($score->subscale_name) }}</td>
                         <td>{{ $score->raw_score }}</td>
-                        @if(str_contains(strtolower($categoryName), 'dass'))
+                        @if($isDassCategory)
                             <td>{{ $score->scaled_score }}</td>
                         @endif
-                        <td class="font-bold">
-                            @if($score->severity_label)
-                                {{ $score->severity_label }}
-                            @else
-                                N/A
-                            @endif
+                        <td class="font-bold {{ $toneClass }}">
+                            {{ $resolved['label'] }}
                         </td>
                     </tr>
                 @endforeach
             </tbody>
         </table>
-        @if(str_contains(strtolower($categoryName), 'dass'))
+        @if($isDassCategory)
             <p class="dass-note">* Note: DASS-21 severity labels reflect symptom severity over the past week and do not constitute a clinical diagnosis.</p>
         @endif
     @endforeach
+
+    @if($scoresByCategory->isNotEmpty())
+        <p class="dass-note" style="margin-top: 14px;">
+            Note: Low / Moderate / High Range labels reflect the student's relative position within each scale's possible raw score span (min-max) for counseling reference, not a clinical diagnosis.
+        </p>
+    @endif
 
 </body>
 </html>

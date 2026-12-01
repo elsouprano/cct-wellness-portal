@@ -472,27 +472,27 @@
                         </div>
                     </div>
                 @else
-                    <!-- State 4: Not Yet Completed / No Active Schedule -->
+                    <!-- State 4: No Assessment Schedule Set -->
                     <div class="bg-surface border border-border rounded-token-lg p-6 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-5">
-                        <div class="flex items-start gap-4">
+                        <div class="flex items-start gap-4 max-w-2xl">
                             <div class="w-11 h-11 rounded-token-md bg-muted text-muted-foreground border border-border flex items-center justify-center shrink-0 mt-0.5">
                                 <x-icon name="calendar" class="w-5 h-5" />
                             </div>
                             <div class="space-y-1">
                                 <div class="flex flex-wrap items-center gap-2.5">
-                                    <h2 class="font-heading text-lg sm:text-xl font-bold text-foreground">Student Individual Inventory Pending</h2>
-                                    <x-badge variant="neutral">Not Yet Open</x-badge>
+                                    <h2 class="font-heading text-lg sm:text-xl font-bold text-foreground">No Inventory Schedule Set</h2>
+                                    <x-badge variant="neutral">Not Scheduled</x-badge>
                                 </div>
                                 <p class="text-muted-foreground text-sm leading-relaxed">
-                                    You have not yet completed your Student Individual Inventory for the {{ $academicYearLabel ?? 'current' }} academic year. No assessment window is currently open for your year level.
+                                    There is no Student Individual Inventory schedule set for your program and year level for the {{ $academicYearLabel ?? 'current' }} academic year yet. Once the Guidance and Counseling Office sets a schedule, it will appear here.
                                 </p>
                             </div>
                         </div>
                         <div class="shrink-0 w-full md:w-auto">
-                            <a href="{{ route('inventory.index') }}" class="btn-secondary text-sm w-full md:w-auto">
-                                <span>View Inventory</span>
-                                <span aria-hidden="true">&rarr;</span>
-                            </a>
+                            <span class="inline-flex items-center justify-center w-full md:w-auto gap-1.5 px-3.5 py-2 rounded-token-md border border-border bg-muted/50 text-xs font-medium text-muted-foreground select-none">
+                                <x-icon name="clock" class="w-3.5 h-3.5 shrink-0" />
+                                <span>Awaiting Schedule</span>
+                            </span>
                         </div>
                     </div>
                 @endif
@@ -574,7 +574,13 @@
                         </div>
                         <div class="min-w-0 flex-1">
                             <h3 class="font-heading text-base font-bold text-foreground group-hover:text-primary transition-colors">View Inventory</h3>
-                            <p class="text-sm text-muted-foreground mt-0.5 leading-snug">Open current inventory or details</p>
+                            <p class="text-sm text-muted-foreground mt-0.5 leading-snug">
+                                @if(!(isset($hasSubmitted) && $hasSubmitted) && !(isset($activeSchedule) && $activeSchedule) && !(isset($upcomingSchedule) && $upcomingSchedule))
+                                    No schedule set yet
+                                @else
+                                    Open current inventory or details
+                                @endif
+                            </p>
                         </div>
                     </a>
 

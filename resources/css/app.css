@@ -222,7 +222,7 @@
         z-index: 1;
     }
 
-    @container (width < 640px) {
+    @container (width < 500px) {
         .data-table-wrapper[data-stack-mobile="true"] table,
         .data-table-wrapper[data-stack-mobile="true"] thead,
         .data-table-wrapper[data-stack-mobile="true"] tbody,
@@ -269,6 +269,10 @@
             min-inline-size: 0;
             max-inline-size: 100%;
             overflow-wrap: break-word;
+        }
+
+        .data-table-wrapper[data-stack-mobile="true"] tbody td > div {
+            text-align: end;
         }
 
         .data-table-wrapper[data-stack-mobile="true"] tbody td[data-label]::before {
