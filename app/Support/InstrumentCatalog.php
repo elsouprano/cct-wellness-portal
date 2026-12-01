@@ -8,8 +8,7 @@ class InstrumentCatalog
      * Single source of truth for verified assessment instrument official names.
      * Every confirmed standardized instrument includes its official acronym in parentheses.
      *
-     * Unconfirmed codes (such as 'caq' and 'irq') are intentionally omitted so they
-     * fallback to uppercase codes and are listed in the research adviser report.
+     * Unconfirmed codes are intentionally omitted so they fallback to uppercase codes.
      *
      * @var array<string, string>
      */
@@ -27,6 +26,7 @@ class InstrumentCatalog
         'erq' => 'Emotion Regulation Questionnaire (ERQ)',
         'irq' => 'Interpersonal Regulation Questionnaire (IRQ)',
         'cat' => 'College Adjustment Test (CAT)',
+        'caq' => 'Cognitive Assessment Questionnaire (CAQ)',
         'eat' => 'Eating Assessment Tool (EAT-10)',
         'big_five' => 'Big Five Personality Inventory (Big Five)',
         'work_values' => 'Work Values Inventory (Work Values)',

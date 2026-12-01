@@ -339,4 +339,125 @@ class VerificationAndFlaggedRedesignTest extends TestCase
             }
         }
     }
+
+    public function test_verification_view_scopes_categories_by_year_level_and_renders_inline_flag_context_and_paging(): void
+    {
+        // Seed 1st-year DASS-21 first (lower ID / display_order=3) and 4th-year DASS-21 (display_order=13)
+        $firstYearDass = QuestionCategory::create([
+            'academic_year_id' => $this->academicYear->id,
+            'name' => 'dass21',
+            'display_name' => 'Depression Anxiety Stress Scales (DASS-21)',
+            'year_level' => '1st',
+            'scale_type' => 'numeric_scale',
+            'scale_min' => 0,
+            'scale_max' => 3,
+            'display_order' => 3,
+        ]);
+        QuestionItem::create([
+            'question_category_id' => $firstYearDass->id,
+            'item_number' => 1,
+            'prompt' => 'WRONG FIRST YEAR DASS PROMPT',
+        ]);
+
+        $fourthYearDass = QuestionCategory::create([
+            'academic_year_id' => $this->academicYear->id,
+            'name' => 'dass21',
+            'display_name' => 'Depression Anxiety Stress Scales (DASS-21)',
+            'year_level' => '4th',
+            'scale_type' => 'numeric_scale',
+            'scale_min' => 0,
+            'scale_max' => 3,
+            'scale_labels' => [
+                0 => 'Did not apply to me at all',
+                1 => 'Applied to me to some degree',
+                2 => 'Applied to me to a considerable degree',
+                3 => 'Applied to me very much',
+            ],
+            'display_order' => 13,
+        ]);
+        for ($i = 1; $i <= 8; $i++) {
+            QuestionItem::create([
+                'question_category_id' => $fourthYearDass->id,
+                'item_number' => $i,
+                'prompt' => "Correct Fourth Year DASS Item {$i}",
+            ]);
+        }
+
+        $submission = InventorySubmission::create([
+            'user_id' => $this->student->id,
+            'academic_year' => '2026-2027',
+            'started_at' => now()->subMinutes(10),
+            'submitted_at' => now(),
+            'quality_classification' => 'FOR REVIEW',
+        ]);
+
+        for ($i = 1; $i <= 8; $i++) {
+            InventoryResponse::create([
+                'inventory_submission_id' => $submission->id,
+                'category' => 'dass21',
+                'item_number' => $i,
+                'response_value' => '3',
+            ]);
+        }
+
+        InventoryFlag::create([
+            'inventory_submission_id' => $submission->id,
+            'flag_type' => 'straight_line',
+            'category' => 'dass21',
+            'severity' => 'mild',
+            'is_reviewed' => false,
+            'details' => ['repeated_value' => '3', 'max_frequency' => 8, 'total_items' => 8, 'percentage' => 100],
+        ]);
+
+        ResponseQualityAssessment::create([
+            'inventory_submission_id' => $submission->id,
+            'classification' => 'FOR REVIEW',
+            'speed_status' => 'normal',
+            'straight_line_status' => 'flagged',
+            'contradiction_status' => 'normal',
+            'flag_reasons' => ['Repetitive answers in DASS-21'],
+            'metrics' => [
+                'speed' => ['avg_seconds_per_item' => 3.5, 'total_duration_seconds' => 28],
+                'straight_line' => [
+                    'categories' => [
+                        'dass21' => [
+                            'repeated_value' => '3',
+                            'max_frequency' => 8,
+                            'total_items' => 8,
+                            'percentage' => 100,
+                            'threshold' => 80,
+                        ],
+                    ],
+                ],
+                'contradiction' => ['flagged_pairs' => []],
+            ],
+            'version' => 1,
+            'assessed_at' => now(),
+        ]);
+
+        $response = $this->actingAs($this->admin)->get(route('staff.inventory.show', [
+            'submission' => $submission,
+            'tab' => 'responses',
+            'section' => 'dass21',
+        ]));
+
+        $response->assertOk();
+        $html = $response->getContent();
+        $this->assertStringContainsString('hidden="until-found"', $html);
+        $this->assertStringContainsString('Correct Fourth Year DASS Item 1', $html);
+        $this->assertStringNotContainsString('WRONG FIRST YEAR DASS PROMPT', $html);
+        $this->assertStringContainsString('Applied to me to a considerable degree', $html);
+        $this->assertStringContainsString('Flagged Section:', $html);
+        $this->assertStringContainsString('Repetitive answers (&quot;3&quot; on 8/8 items, 100%)', $html);
+        $this->assertStringContainsString('View all', $html);
+
+        // Student profile questionnaire tab also resolves 4th year categories without picking 1st year duplicate
+        $profileResponse = $this->actingAs($this->admin)->get(route('staff.students.show', [
+            'student' => $this->student,
+            'tab' => 'responses',
+        ]));
+        $profileResponse->assertOk();
+        $profileResponse->assertSee('Correct Fourth Year DASS Item 1');
+        $profileResponse->assertDontSee('WRONG FIRST YEAR DASS PROMPT');
+    }
 }

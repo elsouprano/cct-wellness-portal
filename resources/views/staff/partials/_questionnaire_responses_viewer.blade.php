@@ -34,7 +34,7 @@
             return $labels;
         }
         return match (strtolower((string) $name)) {
-            'dass21', 'dass-21' => [0 => 'Did not apply', 1 => 'Some degree', 2 => 'Considerable', 3 => 'Very much'],
+            'dass21', 'dass-21' => [0 => 'Did not apply to me at all', 1 => 'Applied to me to some degree', 2 => 'Applied to me to a considerable degree', 3 => 'Applied to me very much'],
             'erq' => [1 => 'Strongly disagree', 4 => 'Neutral', 7 => 'Strongly agree'],
             'ars30' => [1 => 'Strongly agree', 2 => 'Agree', 3 => 'Neither agree nor disagree', 4 => 'Disagree', 5 => 'Strongly disagree'],
             'cat' => [1 => 'not at all', 4 => 'somewhat', 7 => 'a great deal'],
@@ -42,6 +42,47 @@
             default => [],
         };
     };
+
+    // Build concise flag context per category from quality metrics & flags
+    $qaMetrics = $submission->qualityAssessment?->metrics ?? [];
+    $straightLineByCat = $qaMetrics['straight_line']['categories'] ?? [];
+    $contradictionsByCat = collect($qaMetrics['contradiction']['flagged_pairs'] ?? [])
+        ->filter(fn ($p) => ! empty($p['category']))
+        ->groupBy('category');
+    $flagsByCat = ($submission->relationLoaded('flags') ? $submission->flags : $submission->flags()->get())
+        ->filter(fn ($f) => filled($f->category))
+        ->groupBy('category');
+
+    $flagSummaryByCategory = [];
+    foreach ($orderedCategoryKeys as $catKey) {
+        $reasons = [];
+        $slMetric = $straightLineByCat[$catKey] ?? null;
+        if (is_array($slMetric) && isset($slMetric['percentage'], $slMetric['threshold']) && $slMetric['percentage'] >= $slMetric['threshold']) {
+            $repVal = $slMetric['repeated_value'] ?? 'N/A';
+            $maxFreq = $slMetric['max_frequency'] ?? 0;
+            $totItems = $slMetric['total_items'] ?? 0;
+            $pctStr = number_format((float) $slMetric['percentage'], 0);
+            $reasons[] = "Repetitive answers (\"{$repVal}\" on {$maxFreq}/{$totItems} items, {$pctStr}%)";
+        }
+        if ($contradictionsByCat->has($catKey)) {
+            $pairs = $contradictionsByCat->get($catKey);
+            $pairLabels = $pairs->take(2)->map(fn ($p) => 'Q' . ($p['item_a']['item_number'] ?? '?') . ' & Q' . ($p['item_b']['item_number'] ?? '?'))->implode(', ');
+            $extraCount = $pairs->count() > 2 ? ' +' . ($pairs->count() - 2) . ' more' : '';
+            $reasons[] = "Inconsistent responses ({$pairLabels}{$extraCount})";
+        }
+        if (empty($reasons) && $flagsByCat->has($catKey)) {
+            $reasons = $flagsByCat->get($catKey)
+                ->map(fn ($f) => $f->readable_description)
+                ->filter()
+                ->unique()
+                ->take(2)
+                ->values()
+                ->all();
+        }
+        if (! empty($reasons)) {
+            $flagSummaryByCategory[$catKey] = implode(' · ', $reasons);
+        }
+    }
 
     $sectionMetaList = [];
     $sectionConfigs = [];
@@ -98,9 +139,27 @@
             }
         }
 
-        $isFlaggedSection = $flaggedCategoriesSet instanceof \Illuminate\Support\Collection
+        $isFlaggedSection = ($flaggedCategoriesSet instanceof \Illuminate\Support\Collection
             ? $flaggedCategoriesSet->has($catKey)
-            : isset($flaggedCategoriesSet[$catKey]);
+            : isset($flaggedCategoriesSet[$catKey])) || isset($flagSummaryByCategory[$catKey]);
+
+        // Measure prompt lengths to pick zero-scroll page density
+        $maxPromptLen = 0;
+        foreach ($catResponses as $rItem) {
+            $qItem = $rItem->questionItem ?? $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
+            $maxPromptLen = max($maxPromptLen, mb_strlen((string) ($qItem?->prompt ?? '')));
+        }
+
+        if ($isMatrix) {
+            $perPage = match (true) {
+                $maxPromptLen > 200 => 3,
+                $maxPromptLen > 105 || $isFlaggedSection => 6,
+                $itemCount <= 7 => 7,
+                default => 7,
+            };
+        } else {
+            $perPage = 3;
+        }
 
         $sectionMetaList[] = [
             'key' => $catKey,
@@ -108,6 +167,8 @@
             'label' => \App\Support\InstrumentLabel::for($catKey, $cfg),
             'count' => $itemCount,
             'flagged' => (bool) $isFlaggedSection,
+            'perPage' => $perPage,
+            'totalPages' => max(1, (int) ceil($itemCount / $perPage)),
         ];
 
         $sectionConfigs[$catKey] = [
@@ -120,6 +181,8 @@
             'matrixCols' => $matrixCols,
             'categoryDefaultOpts' => $categoryDefaultOpts,
             'flagged' => (bool) $isFlaggedSection,
+            'flagSummary' => $flagSummaryByCategory[$catKey] ?? null,
+            'perPage' => $perPage,
         ];
     }
 
@@ -132,6 +195,13 @@
         activeCategory: @js($firstCategory),
         mobileSectionsOpen: false,
         sectionsFilter: 'all',
+        viewAll: false,
+        pageByCategory: {},
+        init() {
+            this.sections.forEach(s => {
+                this.pageByCategory[s.key] = 1;
+            });
+        },
         get filteredSections() {
             if (this.sectionsFilter === 'flagged') {
                 const flaggedOnly = this.sections.filter(s => s.flagged);
@@ -143,8 +213,55 @@
             const idx = this.sections.findIndex(s => s.key === this.activeCategory);
             return idx >= 0 ? idx : 0;
         },
+        get activeFilteredIndex() {
+            const idx = this.filteredSections.findIndex(s => s.key === this.activeCategory);
+            return idx >= 0 ? idx : 0;
+        },
         get activeSection() {
-            return this.sections[this.activeIndex] || this.sections[0] || { num: 0, label: '', count: 0, flagged: false };
+            return this.sections[this.activeIndex] || this.sections[0] || { num: 0, label: '', count: 0, flagged: false, perPage: 7, totalPages: 1 };
+        },
+        canPrevSection() {
+            return this.activeFilteredIndex > 0;
+        },
+        canNextSection() {
+            return this.activeFilteredIndex < this.filteredSections.length - 1;
+        },
+        currentPage(key = null) {
+            const target = key || this.activeCategory;
+            return this.pageByCategory[target] || 1;
+        },
+        setPage(page, key = null) {
+            const target = key || this.activeCategory;
+            const sec = this.sections.find(s => s.key === target);
+            if (!sec) return;
+            const clamped = Math.max(1, Math.min(page, sec.totalPages));
+            this.pageByCategory[target] = clamped;
+            this.resetScroll();
+        },
+        prevPage() {
+            this.setPage(this.currentPage() - 1);
+        },
+        nextPage() {
+            this.setPage(this.currentPage() + 1);
+        },
+        isItemVisible(key, itemIdx) {
+            if (this.viewAll) return true;
+            const sec = this.sections.find(s => s.key === key);
+            if (!sec || sec.totalPages <= 1) return true;
+            const p = this.currentPage(key);
+            const start = (p - 1) * sec.perPage;
+            return itemIdx >= start && itemIdx < start + sec.perPage;
+        },
+        rangeLabel() {
+            const sec = this.activeSection;
+            if (!sec || sec.count === 0) return '0 items';
+            if (this.viewAll || sec.totalPages <= 1) {
+                return 'Showing all ' + sec.count + ' items';
+            }
+            const p = this.currentPage(sec.key);
+            const start = ((p - 1) * sec.perPage) + 1;
+            const end = Math.min(sec.count, p * sec.perPage);
+            return 'Showing ' + start + '–' + end + ' of ' + sec.count;
         },
         setFilter(mode) {
             this.sectionsFilter = mode;
@@ -169,6 +286,13 @@
             }
             this.resetScroll();
         },
+        revealItem(key, itemIdx) {
+            const sec = this.sections.find(s => s.key === key);
+            if (sec && sec.perPage > 0) {
+                this.pageByCategory[key] = Math.floor(itemIdx / sec.perPage) + 1;
+            }
+            this.selectCategory(key);
+        },
         resetScroll() {
             this.$nextTick(() => {
                 const panels = this.$el.querySelectorAll('[data-scroll-area]');
@@ -180,7 +304,7 @@
             const idx = list.findIndex(s => s.key === this.activeCategory);
             if (idx > 0) {
                 this.selectCategory(list[idx - 1].key);
-            } else if (this.activeIndex > 0) {
+            } else if (this.activeIndex > 0 && this.sectionsFilter === 'all') {
                 this.selectCategory(this.sections[this.activeIndex - 1].key);
             }
         },
@@ -189,28 +313,32 @@
             const idx = list.findIndex(s => s.key === this.activeCategory);
             if (idx >= 0 && idx < list.length - 1) {
                 this.selectCategory(list[idx + 1].key);
-            } else if (this.activeIndex < this.sections.length - 1) {
+            } else if (this.activeIndex < this.sections.length - 1 && this.sectionsFilter === 'all') {
                 this.selectCategory(this.sections[this.activeIndex + 1].key);
             }
         },
-        handleTabKeydown(e, idx) {
+        handleTabKeydown(e, key) {
+            const list = this.filteredSections;
+            const idx = list.findIndex(s => s.key === key);
+            if (idx < 0) return;
             let targetIdx = null;
             if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
-                targetIdx = (idx + 1) % this.sections.length;
+                targetIdx = (idx + 1) % list.length;
             } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
-                targetIdx = (idx - 1 + this.sections.length) % this.sections.length;
+                targetIdx = (idx - 1 + list.length) % list.length;
             } else if (e.key === 'Home') {
                 targetIdx = 0;
             } else if (e.key === 'End') {
-                targetIdx = this.sections.length - 1;
+                targetIdx = list.length - 1;
             }
             if (targetIdx !== null) {
                 e.preventDefault();
-                const target = this.sections[targetIdx];
+                const target = list[targetIdx];
                 if (target) {
                     this.selectCategory(target.key);
+                    const globalIdx = this.sections.findIndex(s => s.key === target.key);
                     this.$nextTick(() => {
-                        const btn = document.getElementById('{{ $viewerId }}-tab-' + targetIdx);
+                        const btn = document.getElementById('{{ $viewerId }}-tab-' + globalIdx);
                         if (btn) btn.focus();
                     });
                 }
@@ -247,39 +375,39 @@
         </div>
     @else
         <!-- Mobile & Tablet Section Navigator (< lg) -->
-        <div class="lg:hidden border-b border-border bg-surface-subtle/30 p-3.5 relative">
-            <div class="flex items-center justify-between gap-2.5">
+        <div class="lg:hidden border-b border-border bg-surface-subtle/30 p-3 relative">
+            <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0 flex-1">
                     <div class="flex flex-wrap items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-primary">
                         <span>Section <span x-text="activeSection.num">1</span> of {{ $totalSections }}</span>
                         <span class="text-muted-foreground font-semibold tabular-nums">&middot; <span x-text="activeSection.count">0</span> items</span>
-                        <span x-show="activeSection.flagged" x-cloak class="inline-flex items-center gap-1 px-2 py-0.5 rounded-token-sm bg-warning-subtle text-warning-foreground border border-warning-border normal-case tracking-normal text-xs font-bold">
+                        <span x-show="activeSection.flagged" x-cloak class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-token-sm bg-warning-subtle text-warning-foreground border border-warning-border normal-case tracking-normal text-[11px] font-bold">
                             Flagged
                         </span>
                     </div>
-                    <p class="text-sm sm:text-base font-bold text-foreground leading-snug mt-0.5 break-words" x-text="activeSection.label"></p>
+                    <p class="text-sm font-bold text-foreground leading-snug truncate mt-0.5" x-text="activeSection.label"></p>
                 </div>
 
                 <div class="flex items-center gap-1.5 shrink-0">
                     <button type="button"
                             @click="prevSection()"
-                            :disabled="activeIndex === 0"
+                            :disabled="!canPrevSection()"
                             aria-label="Previous section"
-                            class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-token-md border border-border bg-surface hover:bg-muted text-foreground disabled:opacity-40 cursor-pointer transition-colors">
+                            class="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-token-md border border-border bg-surface hover:bg-muted text-foreground disabled:opacity-40 cursor-pointer transition-colors">
                         <x-icon name="chevron-left" class="w-4 h-4" />
                     </button>
                     <button type="button"
                             @click="nextSection()"
-                            :disabled="activeIndex >= sections.length - 1"
+                            :disabled="!canNextSection()"
                             aria-label="Next section"
-                            class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-token-md border border-border bg-surface hover:bg-muted text-foreground disabled:opacity-40 cursor-pointer transition-colors">
+                            class="min-w-[40px] min-h-[40px] inline-flex items-center justify-center rounded-token-md border border-border bg-surface hover:bg-muted text-foreground disabled:opacity-40 cursor-pointer transition-colors">
                         <x-icon name="chevron-right" class="w-4 h-4" />
                     </button>
                     <button type="button"
                             @click="mobileSectionsOpen = !mobileSectionsOpen"
                             :aria-expanded="mobileSectionsOpen.toString()"
                             aria-controls="{{ $viewerId }}-mobile-sections"
-                            class="min-h-[44px] px-3 py-1.5 rounded-token-md border border-border bg-primary-subtle text-xs sm:text-sm font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors">
+                            class="min-h-[40px] px-3 py-1.5 rounded-token-md border border-border bg-primary-subtle text-xs font-semibold text-primary inline-flex items-center gap-1.5 cursor-pointer transition-colors">
                         <span>Sections</span>
                         <x-icon name="chevron-down" class="w-4 h-4 transition-transform duration-150" x-bind:class="mobileSectionsOpen ? 'rotate-180' : ''" />
                     </button>
@@ -292,35 +420,36 @@
                  x-cloak
                  x-transition.opacity.duration.150ms
                  @click.outside="mobileSectionsOpen = false"
-                 class="mt-3 bg-surface rounded-token-md border border-border shadow-md overflow-hidden">
-                <div class="px-3.5 py-2.5 border-b border-border bg-surface-subtle flex items-center justify-between gap-2">
+                 class="mt-2.5 bg-surface rounded-token-md border border-border shadow-md overflow-hidden">
+                <div class="px-3.5 py-2 border-b border-border bg-surface-subtle flex items-center justify-between gap-2">
                     <span class="text-xs font-bold uppercase tracking-wider text-muted-foreground">All Sections ({{ $totalSections }})</span>
                     @if($flaggedCount > 0)
-                        <div class="flex items-center gap-1">
-                            <button type="button" @click="setFilter('all')" :class="sectionsFilter === 'all' ? 'bg-primary text-on-primary' : 'bg-surface text-foreground border border-border'" class="px-2 py-1 rounded-token-sm text-xs font-semibold cursor-pointer">All</button>
-                            <button type="button" @click="setFilter('flagged')" :class="sectionsFilter === 'flagged' ? 'bg-warning text-white' : 'bg-surface text-warning-foreground border border-warning-border'" class="px-2 py-1 rounded-token-sm text-xs font-semibold cursor-pointer">Flagged ({{ $flaggedCount }})</button>
+                        <div class="inline-flex items-center p-0.5 rounded-token-sm bg-surface border border-border gap-0.5">
+                            <button type="button" @click="setFilter('all')" :class="sectionsFilter === 'all' ? 'bg-primary text-on-primary' : 'text-foreground'" class="px-2 py-0.5 rounded-token-sm text-xs font-semibold cursor-pointer">All</button>
+                            <button type="button" @click="setFilter('flagged')" :class="sectionsFilter === 'flagged' ? 'bg-warning text-white' : 'text-warning-foreground'" class="px-2 py-0.5 rounded-token-sm text-xs font-semibold cursor-pointer">Flagged ({{ $flaggedCount }})</button>
                         </div>
                     @endif
                     <button type="button" @click="mobileSectionsOpen = false" class="text-xs font-semibold text-primary hover:underline px-2 py-1 cursor-pointer">Close</button>
                 </div>
-                <div class="max-h-72 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-2 space-y-1.5">
+                <div class="max-h-72 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-2 space-y-1">
                     @foreach($sectionMetaList as $sec)
                         <button type="button"
                                 x-show="sectionsFilter === 'all' || @js($sec['flagged'])"
                                 @click="selectCategory(@js($sec['key']), true)"
                                 :class="activeCategory === @js($sec['key']) ? 'bg-primary text-on-primary shadow-2xs' : 'bg-surface hover:bg-muted text-foreground border border-border/60'"
-                                class="w-full min-h-[44px] flex items-center justify-between gap-2.5 px-3 py-2 rounded-token-md text-left transition-colors cursor-pointer">
-                            <div class="flex items-center gap-2.5 min-w-0">
+                                class="w-full min-h-[40px] flex items-center justify-between gap-2 px-3 py-1.5 rounded-token-md text-left transition-colors cursor-pointer">
+                            <div class="flex items-center gap-2 min-w-0">
                                 <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
-                                      class="min-w-[1.625rem] min-h-[1.625rem] px-1 rounded-full inline-flex items-center justify-center text-xs font-bold tabular-nums shrink-0">
+                                      class="w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-bold tabular-nums shrink-0">
                                     {{ $sec['num'] }}
                                 </span>
-                                <span class="text-sm font-semibold leading-snug break-words">{{ $sec['label'] }}</span>
+                                <span class="text-xs sm:text-sm font-semibold leading-snug break-words">{{ $sec['label'] }}</span>
                             </div>
                             <span class="inline-flex items-center gap-1.5 shrink-0">
                                 @if($sec['flagged'])
-                                    <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white border-white/25' : 'bg-warning-subtle text-warning-foreground border-warning-border'"
-                                          class="px-1.5 py-0.5 rounded-token-sm border text-xs font-bold">Flagged</span>
+                                    <span :class="activeCategory === @js($sec['key']) ? 'text-white' : 'text-warning'" class="inline-flex items-center">
+                                        <x-icon name="exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />
+                                    </span>
                                 @endif
                                 <span :class="activeCategory === @js($sec['key']) ? 'text-white/90' : 'text-muted-foreground'" class="text-xs font-bold tabular-nums">
                                     {{ $sec['count'] }}
@@ -334,27 +463,27 @@
 
         <!-- Unified Viewport-Fitted Desktop Master-Detail Split Pane -->
         <div class="flex flex-col lg:flex-row lg:h-[calc(100dvh-14.25rem)] lg:min-h-[500px] lg:max-h-[760px]">
-            <!-- Left Vertical Rail (lg+) -->
-            <aside aria-label="Assessment Sections" class="hidden lg:flex lg:flex-col lg:w-[310px] xl:w-[350px] shrink-0 border-r border-border bg-surface-subtle/50 h-full overflow-hidden">
-                <div class="px-4 py-3 border-b border-border bg-surface shrink-0 space-y-2.5">
+            <!-- Left Vertical Rail (compact so all 16 sections fit visible on desktop without scrolling) -->
+            <aside aria-label="Assessment Sections" class="hidden lg:flex lg:flex-col lg:w-[250px] xl:w-[270px] shrink-0 border-r border-border bg-surface-subtle/40 h-full overflow-hidden">
+                <div class="px-3 py-2 border-b border-border bg-surface shrink-0 space-y-2">
                     <div class="flex items-center justify-between gap-2">
-                        <span class="text-xs font-bold text-foreground uppercase tracking-wider">Instrument Sections</span>
+                        <span class="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Instrument Sections</span>
                         <span class="text-xs font-bold text-primary tabular-nums">
                             <span x-text="activeSection.num">1</span> / {{ $totalSections }}
                         </span>
                     </div>
                     @if($flaggedCount > 0)
-                        <div class="flex items-center gap-1.5">
+                        <div class="p-0.5 rounded-token-md bg-surface-subtle border border-border flex items-center gap-0.5">
                             <button type="button"
                                     @click="setFilter('all')"
-                                    :class="sectionsFilter === 'all' ? 'bg-primary text-on-primary border-primary' : 'bg-surface-subtle text-foreground border-border hover:bg-muted'"
-                                    class="flex-1 min-h-[34px] px-2.5 py-1 rounded-token-sm border text-xs font-bold transition-colors cursor-pointer">
+                                    :class="sectionsFilter === 'all' ? 'bg-primary text-on-primary shadow-2xs' : 'text-foreground hover:bg-muted/60'"
+                                    class="flex-1 min-h-[30px] px-2 py-1 rounded-token-sm text-xs font-bold transition-colors cursor-pointer">
                                 All ({{ $totalSections }})
                             </button>
                             <button type="button"
                                     @click="setFilter('flagged')"
-                                    :class="sectionsFilter === 'flagged' ? 'bg-warning text-white border-warning' : 'bg-warning-subtle text-warning-foreground border-warning-border hover:opacity-90'"
-                                    class="flex-1 min-h-[34px] px-2.5 py-1 rounded-token-sm border text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1">
+                                    :class="sectionsFilter === 'flagged' ? 'bg-warning text-white shadow-2xs' : 'text-warning-foreground hover:bg-warning-subtle/60'"
+                                    class="flex-1 min-h-[30px] px-2 py-1 rounded-token-sm text-xs font-bold transition-colors cursor-pointer inline-flex items-center justify-center gap-1">
                                 <x-icon name="exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />
                                 <span>Flagged ({{ $flaggedCount }})</span>
                             </button>
@@ -365,7 +494,7 @@
                 <div role="tablist"
                      aria-orientation="vertical"
                      aria-label="Assessment sections"
-                     class="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-2.5 space-y-1.5 focus:outline-none">
+                     class="flex-1 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] p-1.5 space-y-0.5 focus:outline-none">
                     @foreach($sectionMetaList as $idx => $sec)
                         @php $isInitialSec = $sec['key'] === $firstCategory; @endphp
                         <button type="button"
@@ -374,31 +503,31 @@
                                 x-show="sectionsFilter === 'all' || @js($sec['flagged'])"
                                 aria-selected="{{ $isInitialSec ? 'true' : 'false' }}"
                                 tabindex="{{ $isInitialSec ? '0' : '-1' }}"
-                                title="{{ $sec['label'] }} ({{ $sec['count'] }} items)"
+                                title="{{ $sec['label'] }} ({{ $sec['count'] }} items){{ $sec['flagged'] ? ' — Flagged' : '' }}"
                                 :aria-selected="(activeCategory === @js($sec['key'])).toString()"
                                 :tabindex="activeCategory === @js($sec['key']) ? 0 : -1"
                                 @click="selectCategory(@js($sec['key']))"
-                                @keydown="handleTabKeydown($event, {{ $idx }})"
+                                @keydown="handleTabKeydown($event, @js($sec['key']))"
                                 :class="activeCategory === @js($sec['key'])
                                     ? 'bg-primary text-on-primary shadow-2xs border-primary'
-                                    : 'bg-surface hover:bg-muted/80 text-foreground border-border'"
-                                class="w-full min-h-[48px] flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-token-md border text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
-                            <span class="flex items-start gap-2.5 min-w-0 flex-1">
-                                <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white' : 'bg-muted text-foreground'"
-                                      class="min-w-[1.625rem] min-h-[1.625rem] px-1 mt-0.5 rounded-full inline-flex items-center justify-center text-xs font-bold tabular-nums shrink-0 transition-colors">
+                                    : 'bg-surface hover:bg-muted/70 text-foreground border-transparent'"
+                                class="w-full min-h-[32px] flex items-center justify-between gap-2 px-2 py-1 rounded-token-md border text-left transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+                            <span class="flex items-center gap-2 min-w-0 flex-1">
+                                <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white' : 'bg-muted text-foreground/80'"
+                                      class="w-5 h-5 rounded-full inline-flex items-center justify-center text-[11px] font-bold tabular-nums shrink-0 transition-colors">
                                     {{ $sec['num'] }}
                                 </span>
-                                <span class="text-sm font-semibold line-clamp-2 leading-snug break-words">{{ $sec['label'] }}</span>
+                                <span class="text-xs font-semibold truncate leading-tight">{{ $sec['label'] }}</span>
                             </span>
-                            <span class="inline-flex items-center gap-1.5 shrink-0">
+                            <span class="inline-flex items-center gap-1 shrink-0">
                                 @if($sec['flagged'])
-                                    <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white border-white/25' : 'bg-warning-subtle text-warning-foreground border-warning-border'"
-                                          class="px-1.5 py-0.5 rounded-token-sm border text-xs font-bold leading-tight">
-                                        Flagged
+                                    <span title="Flagged section" :class="activeCategory === @js($sec['key']) ? 'text-white' : 'text-warning'" class="inline-flex items-center">
+                                        <x-icon name="exclamation-triangle" class="w-3.5 h-3.5 shrink-0" />
+                                        <span class="sr-only">Flagged</span>
                                     </span>
                                 @endif
-                                <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white border-white/20' : 'bg-surface-subtle text-foreground border-border'"
-                                      class="text-xs font-bold px-2 py-0.5 rounded-token-sm border tabular-nums">
+                                <span :class="activeCategory === @js($sec['key']) ? 'bg-white/20 text-white' : 'bg-surface-subtle text-muted-foreground border border-border/70'"
+                                      class="text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums">
                                     {{ $sec['count'] }}
                                 </span>
                             </span>
@@ -422,17 +551,18 @@
                         $matrixCols = $conf['matrixCols'];
                         $categoryDefaultOpts = $conf['categoryDefaultOpts'];
                         $isFlaggedSec = $conf['flagged'];
+                        $flagSummary = $conf['flagSummary'];
                         $colCount = count($matrixCols);
                         $isInitialPanel = $category === $firstCategory;
 
                         $matrixWidthClass = match ($colCount) {
-                            2 => 'md:grid-cols-2 md:w-[220px] xl:w-[260px]',
-                            3 => 'md:grid-cols-3 md:w-[270px] xl:w-[330px]',
-                            4 => 'md:grid-cols-4 md:w-[320px] xl:w-[400px]',
-                            5 => 'md:grid-cols-5 md:w-[360px] xl:w-[450px]',
-                            6 => 'md:grid-cols-6 md:w-[390px] xl:w-[480px]',
-                            7 => 'md:grid-cols-7 md:w-[420px] xl:w-[520px]',
-                            default => 'md:grid-cols-5 md:w-[360px] xl:w-[450px]',
+                            2 => 'md:grid-cols-2 md:w-[200px] xl:w-[240px]',
+                            3 => 'md:grid-cols-3 md:w-[252px] xl:w-[300px]',
+                            4 => 'md:grid-cols-4 md:w-[320px] xl:w-[420px]',
+                            5 => 'md:grid-cols-5 md:w-[340px] xl:w-[435px]',
+                            6 => 'md:grid-cols-6 md:w-[354px] xl:w-[450px]',
+                            7 => 'md:grid-cols-7 md:w-[364px] xl:w-[462px]',
+                            default => 'md:grid-cols-5 md:w-[340px] xl:w-[435px]',
                         };
                     @endphp
 
@@ -443,76 +573,84 @@
                          @beforematch="selectCategory(@js($category))"
                          :class="activeCategory === @js($category) ? 'flex-1 min-h-0 flex flex-col' : ''">
                         <div class="flex-1 min-h-0 flex flex-col bg-surface">
-                            <!-- Pinned Section Banner -->
-                            <div class="shrink-0 px-4 sm:px-6 py-3 border-b border-border bg-surface flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <!-- Compact Section Banner (lg+: desktop rail shows summary; < lg uses mobile bar above) -->
+                            <div class="hidden lg:flex shrink-0 px-5 py-2.5 border-b border-border bg-surface items-center justify-between gap-2">
                                 <div class="min-w-0">
                                     <div class="flex flex-wrap items-center gap-2">
-                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/20 text-xs font-bold tabular-nums">
+                                        <span class="inline-flex items-center px-2 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/20 text-[11px] font-bold tabular-nums">
                                             Section {{ $sec['num'] }} of {{ $totalSections }}
                                         </span>
-                                        <span class="text-xs sm:text-sm font-medium text-muted-foreground tabular-nums">
+                                        <span class="text-xs font-medium text-muted-foreground tabular-nums">
                                             {{ $sec['count'] }} {{ \Illuminate\Support\Str::plural('question', $sec['count']) }}
                                         </span>
                                         @if($hasNumericScale)
-                                            <span class="text-xs sm:text-sm font-medium text-muted-foreground">
+                                            <span class="text-xs font-medium text-muted-foreground">
                                                 &middot; Scale {{ $categoryConfig->scale_min }}&ndash;{{ $categoryConfig->scale_max }}
                                             </span>
                                         @elseif($hasUniformShortMc)
-                                            <span class="text-xs sm:text-sm font-medium text-muted-foreground">
+                                            <span class="text-xs font-medium text-muted-foreground">
                                                 &middot; {{ $colCount }} choices
                                             </span>
                                         @endif
-                                        @if($isFlaggedSec)
-                                            <x-badge variant="warning" icon="exclamation-triangle">Flagged Section</x-badge>
-                                        @endif
                                     </div>
-                                    <h4 class="text-lg sm:text-xl font-heading font-bold text-foreground mt-1 leading-snug break-words">
+                                    <h4 class="text-base sm:text-[17px] font-heading font-bold text-foreground mt-0.5 truncate" title="{{ $sec['label'] }}">
                                         {{ $sec['label'] }}
                                     </h4>
                                 </div>
 
-                                <!-- Desktop Prev/Next Section Controls -->
-                                <div class="hidden lg:flex items-center gap-2 shrink-0">
+                                <!-- Desktop Prev/Next Section Controls (filter-aware) -->
+                                <div class="hidden lg:flex items-center gap-1.5 shrink-0">
                                     <button type="button"
                                             @click="prevSection()"
-                                            :disabled="activeIndex === 0"
-                                            class="btn-secondary min-h-[38px] px-3.5 py-1.5 text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer">
-                                        <x-icon name="arrow-left" class="w-4 h-4" />
+                                            :disabled="!canPrevSection()"
+                                            class="btn-secondary min-h-[34px] px-3 py-1 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer">
+                                        <x-icon name="arrow-left" class="w-3.5 h-3.5" />
                                         <span>Prev</span>
                                     </button>
                                     <button type="button"
                                             @click="nextSection()"
-                                            :disabled="activeIndex >= sections.length - 1"
-                                            class="btn-secondary min-h-[38px] px-3.5 py-1.5 text-sm font-semibold inline-flex items-center gap-1.5 disabled:opacity-40 cursor-pointer">
+                                            :disabled="!canNextSection()"
+                                            class="btn-secondary min-h-[34px] px-3 py-1 text-xs font-semibold inline-flex items-center gap-1 disabled:opacity-40 cursor-pointer">
                                         <span>Next</span>
-                                        <x-icon name="arrow-right" class="w-4 h-4" />
+                                        <x-icon name="arrow-right" class="w-3.5 h-3.5" />
                                     </button>
                                 </div>
                             </div>
 
+                            @if($isFlaggedSec)
+                                <!-- Inline Flag Context Banner -->
+                                <div class="shrink-0 bg-warning-subtle/55 border-b border-warning-border px-4 sm:px-5 py-1.5 flex items-center gap-2 text-xs text-warning-foreground">
+                                    <x-icon name="exclamation-triangle" class="w-3.5 h-3.5 text-warning shrink-0" />
+                                    <span class="font-bold shrink-0">Flagged Section:</span>
+                                    <span class="truncate" title="{{ $flagSummary ?? 'Quality indicator triggered in this section.' }}">
+                                        {{ $flagSummary ?? 'Quality indicator triggered in this section.' }}
+                                    </span>
+                                </div>
+                            @endif
+
                             @if($isMatrix)
-                                <!-- Pinned Matrix Scale Header -->
-                                <div class="shrink-0 bg-surface-subtle border-b border-border px-4 sm:px-6 py-2.5">
+                                <!-- Pinned Matrix Scale Header (zero label truncation) -->
+                                <div class="shrink-0 bg-surface-subtle/90 border-b border-border px-4 sm:px-5 py-2">
                                     <div class="hidden md:flex items-center gap-4">
                                         <div class="flex-1 min-w-0">
-                                            <span class="text-xs font-bold uppercase tracking-wider text-foreground">
+                                            <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                                 Item &amp; Question Prompt
                                             </span>
                                         </div>
                                         <div class="grid {{ $matrixWidthClass }} shrink-0 gap-1.5 text-center">
                                             @foreach($matrixCols as $mCol)
-                                                <div class="flex flex-col items-center justify-center px-0.5" title="{{ $mCol['badge'] }}{{ $mCol['label'] ? ': ' . $mCol['label'] : '' }}">
+                                                <div class="flex flex-col items-center justify-start px-0.5" title="{{ $mCol['badge'] }}{{ $mCol['label'] ? ': ' . $mCol['label'] : '' }}">
                                                     @if($hasNumericScale)
-                                                        <span class="min-w-[1.75rem] min-h-[1.75rem] px-1 rounded-full bg-surface border border-primary/35 text-primary font-bold text-xs sm:text-sm inline-flex items-center justify-center tabular-nums shadow-2xs">
+                                                        <span class="w-6 h-6 rounded-full bg-surface border border-primary/35 text-primary font-bold text-xs inline-flex items-center justify-center tabular-nums shadow-2xs">
                                                             {{ $mCol['badge'] }}
                                                         </span>
                                                         @if($mCol['label'])
-                                                            <span class="text-xs leading-tight text-foreground font-semibold mt-1 line-clamp-2 break-words">
+                                                            <span class="text-[11px] leading-[1.2] text-foreground/85 font-semibold mt-1 break-words">
                                                                 {{ $mCol['label'] }}
                                                             </span>
                                                         @endif
                                                     @else
-                                                        <span class="text-xs sm:text-sm leading-tight text-foreground font-bold line-clamp-2 break-words">
+                                                        <span class="text-[11px] leading-[1.2] text-foreground font-bold break-words">
                                                             {{ $mCol['label'] }}
                                                         </span>
                                                     @endif
@@ -523,13 +661,13 @@
 
                                     <!-- Compact Mobile Legend Strip -->
                                     <div class="md:hidden">
-                                        <p class="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-1.5">
+                                        <p class="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1">
                                             {{ $hasNumericScale ? "Scale ({$categoryConfig->scale_min}–{$categoryConfig->scale_max})" : 'Choices' }}
                                         </p>
-                                        <div class="flex flex-wrap gap-1.5">
+                                        <div class="flex flex-wrap gap-1">
                                             @foreach($matrixCols as $mCol)
                                                 @if(! $hasNumericScale || $mCol['label'])
-                                                    <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-token-sm bg-surface border border-border text-xs font-medium">
+                                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-token-sm bg-surface border border-border text-[11px] font-medium">
                                                         <span class="font-bold text-primary tabular-nums">{{ $mCol['badge'] }}</span>
                                                         @if($mCol['label'])
                                                             <span class="text-foreground">{{ $mCol['label'] }}</span>
@@ -542,16 +680,18 @@
                                 </div>
                             @endif
 
-                            <!-- Internal Scrollable Responses Area -->
+                            <!-- Zero-Scroll Paged Responses Area (with View All fallback) -->
                             <div data-scroll-area
-                                 class="flex-1 min-h-0 max-h-[540px] lg:max-h-none overflow-y-auto overscroll-contain [scrollbar-gutter:stable] {{ $isMatrix ? 'divide-y divide-border/80 bg-surface' : 'p-4 sm:p-5 space-y-3 bg-surface-subtle/35' }}">
+                                 class="flex-1 min-h-0 max-h-[540px] lg:max-h-none overflow-y-auto overscroll-contain [scrollbar-gutter:stable] {{ $isMatrix ? 'divide-y divide-border/70 bg-surface' : 'p-3 sm:p-4 space-y-2.5 bg-surface-subtle/35' }}">
                                 @foreach($responses as $itemIdx => $response)
                                     @php
                                         $questionItem = $response->questionItem ?? $categoryConfig?->questionItems->firstWhere('item_number', $response->item_number);
                                         $questionPrompt = $questionItem?->prompt ?? 'Question prompt not found';
                                         $rawSubcatName = $questionItem?->subcategory?->name;
                                         $subcatName = $rawSubcatName
-                                            ? (str_contains($rawSubcatName, '_') ? \Illuminate\Support\Str::headline($rawSubcatName) : $rawSubcatName)
+                                            ? ((str_contains($rawSubcatName, '_') || strtolower($rawSubcatName) === $rawSubcatName)
+                                                ? \Illuminate\Support\Str::headline($rawSubcatName)
+                                                : $rawSubcatName)
                                             : null;
 
                                         $itemOptions = ! empty($questionItem?->options) ? $questionItem->options : $categoryDefaultOpts;
@@ -623,18 +763,20 @@
                                     @endphp
 
                                     @if($isMatrix)
-                                        <div class="px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center gap-2.5 md:gap-4 transition-colors {{ $itemIdx % 2 === 1 ? 'bg-surface-subtle/40' : 'bg-surface' }}">
-                                            <div class="flex-1 min-w-0 flex items-start md:items-center justify-between gap-2.5">
-                                                <div class="flex items-start gap-3 min-w-0 flex-1">
-                                                    <span class="shrink-0 min-w-[2.25rem] py-0.5 px-2 rounded-token-sm bg-primary-subtle text-primary border border-primary/25 inline-flex items-center justify-center text-xs font-bold font-mono tabular-nums mt-0.5 md:mt-0 whitespace-nowrap">
+                                        <div x-show="isItemVisible(@js($category), {{ $itemIdx }})"
+                                             @beforematch="revealItem(@js($category), {{ $itemIdx }})"
+                                             class="px-4 sm:px-5 py-2 flex flex-col md:flex-row md:items-center gap-2 md:gap-4 transition-colors {{ $itemIdx % 2 === 1 ? 'bg-surface-subtle/35' : 'bg-surface' }}">
+                                            <div class="flex-1 min-w-0 flex items-start md:items-center justify-between gap-2">
+                                                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                                    <span class="shrink-0 min-w-[2rem] py-0.5 px-1.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/20 inline-flex items-center justify-center text-[11px] font-bold font-mono tabular-nums mt-0.5 md:mt-0 whitespace-nowrap">
                                                         Q{{ $response->item_number }}
                                                     </span>
                                                     <div class="min-w-0 flex-1">
-                                                        <p class="text-sm sm:text-base font-medium text-foreground leading-relaxed break-words">
+                                                        <p class="text-[13px] font-medium text-foreground leading-snug break-words">
                                                             {{ $questionPrompt }}
                                                         </p>
                                                         @if($subcatName)
-                                                            <span class="inline-block mt-0.5 text-xs font-semibold text-muted-foreground">
+                                                            <span class="inline-block mt-0.5 px-1.5 py-0 rounded-token-sm bg-surface-subtle border border-border/70 text-[10px] font-semibold text-muted-foreground">
                                                                 {{ $subcatName }}
                                                             </span>
                                                         @endif
@@ -643,7 +785,7 @@
                                                 </div>
 
                                                 <!-- Mobile Chosen Summary Pill -->
-                                                <span class="md:hidden shrink-0 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/25 text-xs font-bold max-w-[160px]">
+                                                <span class="md:hidden shrink-0 inline-flex items-center gap-1 px-2 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/25 text-[11px] font-bold max-w-[140px]">
                                                     <span class="truncate">{{ $answerSummaryLabel }}</span>
                                                 </span>
                                             </div>
@@ -660,22 +802,23 @@
                                                          class="flex items-center justify-center">
                                                         @if($hasNumericScale)
                                                             @if($isChosen)
-                                                                <span class="min-w-[2rem] min-h-[2rem] px-1.5 rounded-full bg-primary text-on-primary text-sm font-bold tabular-nums inline-flex items-center justify-center shadow-xs ring-4 ring-primary/20">
+                                                                <span class="w-7 h-7 rounded-full bg-primary text-on-primary text-xs font-bold tabular-nums inline-flex items-center justify-center shadow-xs ring-4 ring-primary/15">
                                                                     {{ $mCol['badge'] }}
                                                                 </span>
                                                             @else
-                                                                <span class="min-w-[1.75rem] min-h-[1.75rem] px-1 rounded-full bg-surface border border-border text-foreground/70 text-xs font-semibold tabular-nums inline-flex items-center justify-center">
+                                                                <span class="w-6 h-6 rounded-full bg-surface border border-border text-muted-foreground text-[11px] font-medium tabular-nums inline-flex items-center justify-center">
                                                                     {{ $mCol['badge'] }}
                                                                 </span>
                                                             @endif
                                                         @else
                                                             @if($isChosen)
-                                                                <span class="px-2.5 py-1 rounded-full bg-primary text-on-primary text-xs font-bold inline-flex items-center gap-1 shadow-xs ring-2 ring-primary/20 whitespace-nowrap" aria-label="Selected: {{ $mCol['label'] }}">
+                                                                <span class="w-7 h-7 rounded-full bg-primary text-on-primary inline-flex items-center justify-center shadow-xs ring-4 ring-primary/15" aria-label="Selected: {{ $mCol['label'] }}">
                                                                     <x-icon name="check" class="w-3.5 h-3.5 shrink-0" />
-                                                                    <span>{{ $mCol['label'] }}</span>
                                                                 </span>
                                                             @else
-                                                                <span class="w-6 h-6 rounded-full bg-surface border-2 border-border inline-flex items-center justify-center"></span>
+                                                                <span class="w-5 h-5 rounded-full bg-surface-subtle border border-border/80 inline-flex items-center justify-center">
+                                                                    <span class="w-1.5 h-1.5 rounded-full bg-border"></span>
+                                                                </span>
                                                             @endif
                                                         @endif
                                                     </div>
@@ -683,12 +826,12 @@
                                             </div>
 
                                             <!-- Mobile Option Strip -->
-                                            <div class="md:hidden flex flex-wrap gap-1.5 pl-11">
+                                            <div class="md:hidden flex flex-wrap gap-1.5 pl-9">
                                                 @foreach($matrixCols as $mCol)
                                                     @php
                                                         $isChosen = ($rawAnswer !== '' && (string) $rawAnswer === (string) $mCol['value']);
                                                     @endphp
-                                                    <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-token-sm border text-xs {{ $isChosen ? 'bg-primary text-on-primary border-primary font-bold shadow-2xs' : 'bg-surface-subtle text-foreground/75 border-border font-medium' }}">
+                                                    <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-token-sm border text-[11px] {{ $isChosen ? 'bg-primary text-on-primary border-primary font-bold shadow-2xs' : 'bg-surface-subtle text-foreground/75 border-border font-medium' }}">
                                                         {{ $hasNumericScale ? $mCol['badge'] : $mCol['label'] }}
                                                     </span>
                                                 @endforeach
@@ -696,41 +839,43 @@
                                         </div>
                                     @else
                                         <!-- Structured Choice / Written Card -->
-                                        <article class="rounded-token-md border border-border bg-surface p-4 shadow-2xs space-y-3">
-                                            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
-                                                <div class="flex items-start gap-3 min-w-0 flex-1">
-                                                    <span class="shrink-0 min-w-[2.25rem] py-0.5 px-2 rounded-token-sm bg-primary-subtle text-primary border border-primary/25 inline-flex items-center justify-center text-xs font-bold font-mono tabular-nums mt-0.5 whitespace-nowrap">
+                                        <article x-show="isItemVisible(@js($category), {{ $itemIdx }})"
+                                                 @beforematch="revealItem(@js($category), {{ $itemIdx }})"
+                                                 class="rounded-token-md border border-border bg-surface p-3 shadow-2xs space-y-2">
+                                            <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+                                                <div class="flex items-start gap-2.5 min-w-0 flex-1">
+                                                    <span class="shrink-0 min-w-[2rem] py-0.5 px-1.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/20 inline-flex items-center justify-center text-[11px] font-bold font-mono tabular-nums mt-0.5 whitespace-nowrap">
                                                         Q{{ $response->item_number }}
                                                     </span>
                                                     <div class="min-w-0 flex-1">
-                                                        <p class="text-sm sm:text-base font-semibold text-foreground leading-relaxed break-words">
+                                                        <p class="text-[13px] sm:text-sm font-semibold text-foreground leading-snug break-words">
                                                             {{ $questionPrompt }}
                                                         </p>
                                                         @if($subcatName)
-                                                            <span class="inline-block mt-0.5 text-xs font-semibold text-muted-foreground">
+                                                            <span class="inline-block mt-0.5 px-1.5 py-0 rounded-token-sm bg-surface-subtle border border-border/70 text-[10px] font-semibold text-muted-foreground">
                                                                 {{ $subcatName }}
                                                             </span>
                                                         @endif
                                                     </div>
                                                 </div>
 
-                                                <div class="pl-11 sm:pl-0 shrink-0">
+                                                <div class="pl-9 sm:pl-0 shrink-0">
                                                     @if($isMutedAnswer)
-                                                        <span class="inline-flex items-center px-3 py-1 rounded-token-sm bg-muted text-muted-foreground border border-border text-xs sm:text-sm font-semibold">
+                                                        <span class="inline-flex items-center px-2.5 py-0.5 rounded-token-sm bg-muted text-muted-foreground border border-border text-[11px] font-semibold">
                                                             {{ $answerSummaryLabel }}
                                                         </span>
                                                     @else
-                                                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-token-sm bg-primary-subtle text-primary border border-primary/30 text-xs sm:text-sm font-bold break-words max-w-full sm:max-w-[300px]">
-                                                            <x-icon name="check" class="w-4 h-4 shrink-0" />
-                                                            <span class="break-words">{{ $answerSummaryLabel }}</span>
+                                                        <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/25 text-[11px] font-bold break-words max-w-full sm:max-w-[260px]">
+                                                            <x-icon name="check" class="w-3.5 h-3.5 shrink-0" />
+                                                            <span class="truncate" title="{{ $answerSummaryLabel }}">{{ $answerSummaryLabel }}</span>
                                                         </span>
                                                     @endif
                                                 </div>
                                             </div>
 
-                                            <div class="pl-0 sm:pl-11">
+                                            <div class="pl-0 sm:pl-9">
                                                 @if($isMc && ! empty($itemOptions))
-                                                    <div class="flex flex-wrap gap-2" role="list" aria-label="Question {{ $response->item_number }} choices">
+                                                    <div class="flex flex-wrap gap-1.5" role="list" aria-label="Question {{ $response->item_number }} choices">
                                                         @foreach($itemOptions as $optIdx => $optText)
                                                             @php
                                                                 $optStr = (string) $optText;
@@ -738,8 +883,8 @@
                                                                 $otherSpecText = $otherSpecs[$optStr] ?? null;
                                                             @endphp
                                                             <div role="listitem"
-                                                                 class="inline-flex items-center gap-2 px-3 py-1.5 rounded-token-md border text-xs sm:text-sm transition-colors {{ $isChosen ? 'bg-primary-subtle border-primary/50 ring-1 ring-primary/30 text-foreground font-semibold' : 'bg-surface-subtle/60 border-border text-muted-foreground' }}">
-                                                                <span class="min-w-[1.25rem] min-h-[1.25rem] px-1 rounded-full inline-flex items-center justify-center text-xs font-bold tabular-nums shrink-0 {{ $isChosen ? 'bg-primary text-on-primary' : 'bg-muted text-foreground/70' }}">
+                                                                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-token-md border text-xs transition-colors {{ $isChosen ? 'bg-primary-subtle border-primary ring-1 ring-primary text-foreground font-semibold' : 'bg-surface-subtle/60 border-border text-muted-foreground' }}">
+                                                                <span class="w-4 h-4 rounded-full inline-flex items-center justify-center text-[10px] font-bold tabular-nums shrink-0 {{ $isChosen ? 'bg-primary text-on-primary' : 'bg-muted text-foreground/70' }}">
                                                                     {{ $optIdx + 1 }}
                                                                 </span>
                                                                 <span class="break-words leading-snug">
@@ -749,8 +894,8 @@
                                                         @endforeach
                                                     </div>
                                                 @else
-                                                    <div class="rounded-token-md bg-surface-subtle/70 border border-border px-3.5 py-2 text-xs sm:text-sm text-foreground">
-                                                        <span class="font-bold text-muted-foreground mr-1.5">Submitted answer:</span>
+                                                    <div class="rounded-token-md bg-surface-subtle/70 border border-border px-3 py-1.5 text-xs text-foreground">
+                                                        <span class="font-bold text-muted-foreground mr-1">Submitted answer:</span>
                                                         <span class="break-words">{{ $rawAnswer !== '' ? $rawAnswer : 'No response provided.' }}</span>
                                                     </div>
                                                 @endif
@@ -758,6 +903,51 @@
                                         </article>
                                     @endif
                                 @endforeach
+                            </div>
+
+                            <!-- Zero-Scroll Pagination & View Mode Footer -->
+                            <div class="shrink-0 px-4 sm:px-5 py-2 border-t border-border bg-surface flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-3">
+                                    <span class="text-xs font-medium text-muted-foreground tabular-nums" x-text="rangeLabel()">
+                                        {{ $sec['count'] }} items
+                                    </span>
+                                    @if($sec['totalPages'] > 1)
+                                        <button type="button"
+                                                @click="viewAll = !viewAll; resetScroll()"
+                                                class="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                                                x-text="viewAll ? 'Fit to screen (paged)' : 'View all'">
+                                        </button>
+                                    @endif
+                                </div>
+
+                                @if($sec['totalPages'] > 1)
+                                    <div x-show="!viewAll" class="flex items-center gap-1">
+                                        <button type="button"
+                                                @click="prevPage()"
+                                                :disabled="currentPage(@js($category)) <= 1"
+                                                aria-label="Previous questions page"
+                                                class="min-w-[30px] h-[30px] px-2 rounded-token-sm border border-border bg-surface-subtle hover:bg-muted text-xs font-semibold text-foreground disabled:opacity-40 cursor-pointer transition-colors">
+                                            &lsaquo;
+                                        </button>
+                                        @for($pNum = 1; $pNum <= $sec['totalPages']; $pNum++)
+                                            <button type="button"
+                                                    @click="setPage({{ $pNum }}, @js($category))"
+                                                    :class="currentPage(@js($category)) === {{ $pNum }}
+                                                        ? 'bg-primary text-on-primary border-primary font-bold shadow-2xs'
+                                                        : 'bg-surface hover:bg-surface-subtle text-foreground border-border font-medium'"
+                                                    class="min-w-[30px] h-[30px] px-2 rounded-token-sm border text-xs tabular-nums cursor-pointer transition-colors">
+                                                {{ $pNum }}
+                                            </button>
+                                        @endfor
+                                        <button type="button"
+                                                @click="nextPage()"
+                                                :disabled="currentPage(@js($category)) >= {{ $sec['totalPages'] }}"
+                                                aria-label="Next questions page"
+                                                class="min-w-[30px] h-[30px] px-2 rounded-token-sm border border-border bg-surface-subtle hover:bg-muted text-xs font-semibold text-foreground disabled:opacity-40 cursor-pointer transition-colors">
+                                            &rsaquo;
+                                        </button>
+                                    </div>
+                                @endif
                             </div>
                         </div>
                     </div>

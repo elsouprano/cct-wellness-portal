@@ -204,19 +204,36 @@ class InventorySubmissionController extends Controller
         
         $academicYear = \App\Models\AcademicYear::where('label', $submission->academic_year)->first();
         $responseCategoryNames = $submission->responses->pluck('category')->unique()->filter()->values()->all();
+        $studentYearLevel = $submission->user?->year_level;
 
         $categories = collect();
         if ($academicYear && ! empty($responseCategoryNames)) {
-            $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
-                ->where('academic_year_id', $academicYear->id)
-                ->whereIn('name', $responseCategoryNames)
-                ->orderBy('display_order')
-                ->get();
+            if ($studentYearLevel) {
+                $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                    ->forYearLevel($studentYearLevel, $academicYear->id)
+                    ->whereIn('name', $responseCategoryNames)
+                    ->orderBy('display_order')
+                    ->get();
+            }
+
+            $missingNames = array_values(array_diff($responseCategoryNames, $categories->pluck('name')->all()));
+            if (! empty($missingNames)) {
+                $fallbackCategories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                    ->where('academic_year_id', $academicYear->id)
+                    ->whereIn('name', $missingNames)
+                    ->orderBy('display_order')
+                    ->get()
+                    ->unique('name');
+
+                $categories = $categories->concat($fallbackCategories);
+            }
+
+            $categories = $categories->unique('name')->values();
         }
 
         if ($categories->isEmpty()) {
             $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
-                ->forYearLevel($submission->user?->year_level ?? '3rd', $academicYear?->id)
+                ->forYearLevel($studentYearLevel ?? '3rd', $academicYear?->id)
                 ->orderBy('display_order');
 
             $categories = $academicYear
@@ -228,7 +245,6 @@ class InventorySubmissionController extends Controller
             }
         }
 
-        $studentYearLevel = $submission->user?->year_level;
         if ($studentYearLevel) {
             $categories = $categories->sortBy(function ($cat) use ($studentYearLevel) {
                 $assignment = $cat->yearLevelAssignments->firstWhere('year_level', $studentYearLevel);

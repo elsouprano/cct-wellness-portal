@@ -172,11 +172,27 @@ class StudentController extends Controller
             $responseCategories = $latestSubmission->responses->pluck('category')->unique()->filter()->values()->all();
 
             if ($academicYearModel && ! empty($responseCategories)) {
-                $inventoryConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
-                    ->where('academic_year_id', $academicYearModel->id)
-                    ->whereIn('name', $responseCategories)
-                    ->orderBy('display_order')
-                    ->get();
+                if ($student->year_level) {
+                    $inventoryConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                        ->forYearLevel($student->year_level, $academicYearModel->id)
+                        ->whereIn('name', $responseCategories)
+                        ->orderBy('display_order')
+                        ->get();
+                }
+
+                $missingNames = array_values(array_diff($responseCategories, $inventoryConfig->pluck('name')->all()));
+                if (! empty($missingNames)) {
+                    $fallbackConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                        ->where('academic_year_id', $academicYearModel->id)
+                        ->whereIn('name', $missingNames)
+                        ->orderBy('display_order')
+                        ->get()
+                        ->unique('name');
+
+                    $inventoryConfig = $inventoryConfig->concat($fallbackConfig);
+                }
+
+                $inventoryConfig = $inventoryConfig->unique('name')->values();
             }
 
             if ($inventoryConfig->isEmpty()) {

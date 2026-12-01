@@ -64,7 +64,37 @@
         </div>
     </x-slot>
 
-    <div class="space-y-4" x-data="{ activeMainTab: @js($initialMainTab) }">
+    <div class="space-y-4" x-data="{
+            activeMainTab: @js($initialMainTab),
+            workspaceTabs: @js($validTabs),
+            selectMainTab(tab) {
+                if (!tab) return;
+                this.activeMainTab = tab;
+            },
+            handleWorkspaceTabKeydown(e, idx) {
+                let targetIdx = null;
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    targetIdx = (idx + 1) % this.workspaceTabs.length;
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    targetIdx = (idx - 1 + this.workspaceTabs.length) % this.workspaceTabs.length;
+                } else if (e.key === 'Home') {
+                    targetIdx = 0;
+                } else if (e.key === 'End') {
+                    targetIdx = this.workspaceTabs.length - 1;
+                }
+                if (targetIdx !== null) {
+                    e.preventDefault();
+                    const nextTab = this.workspaceTabs[targetIdx];
+                    if (nextTab) {
+                        this.selectMainTab(nextTab);
+                        this.$nextTick(() => {
+                            const btn = document.getElementById('tab-' + nextTab);
+                            if (btn) btn.focus();
+                        });
+                    }
+                }
+            }
+         }">
 
         @if(session('status'))
             <div class="p-3.5 rounded-token-lg bg-success-subtle border border-success-border text-success-foreground text-sm font-medium flex items-center gap-2.5 shadow-2xs">
@@ -73,11 +103,11 @@
             </div>
         @endif
 
-        <!-- Unified Student Identity & Workspace Tabs Card -->
+        <!-- Unified Student Identity & Accessible Workspace Tabs Card -->
         <div class="bg-surface rounded-token-lg border border-border shadow-2xs overflow-hidden">
             <div class="px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
                 <div class="flex items-center gap-3.5 min-w-0">
-                    <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 border border-border bg-surface-subtle flex items-center justify-center">
+                    <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-2 ring-border/70 border border-border bg-surface-subtle flex items-center justify-center">
                         @if($submission->user)
                             <img src="{{ $submission->user->avatar_url }}" alt="Avatar" width="44" height="44" loading="lazy" decoding="async" class="w-full h-full object-cover" />
                         @else
@@ -88,16 +118,18 @@
                         <h2 class="font-heading font-bold text-base sm:text-lg text-foreground truncate leading-snug">
                             {{ $submission->user ? trim("{$submission->user->last_name}, {$submission->user->first_name} {$submission->user->middle_initial}") : 'Unknown Student' }}
                         </h2>
-                        <div class="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs sm:text-sm text-foreground/80 mt-0.5 tabular-nums">
-                            <span class="font-mono font-semibold text-foreground">ID: {{ $submission->user?->student_id ?? 'N/A' }}</span>
-                            <span class="text-border">&middot;</span>
-                            <span>{{ $submission->user?->structuredProgram?->code ?? $submission->user?->program ?? 'N/A' }}{{ $submission->user?->section ? ' ' . $submission->user->section : '' }}</span>
-                            <span class="text-border">&middot;</span>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground/80 mt-1 tabular-nums">
+                            <span class="font-mono font-semibold text-foreground bg-surface-subtle border border-border px-2 py-0.5 rounded-token-sm">
+                                ID: {{ $submission->user?->student_id ?? 'N/A' }}
+                            </span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span class="font-medium">{{ $submission->user?->structuredProgram?->code ?? $submission->user?->program ?? 'N/A' }}{{ $submission->user?->section ? ' ' . $submission->user->section : '' }}</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
                             <span>{{ $submission->user?->year_level ? (str_contains(strtolower($submission->user->year_level), 'year') ? $submission->user->year_level : $submission->user->year_level . ' Year') : 'N/A' }}</span>
-                            <span class="text-border">&middot;</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
                             <span>A.Y. {{ $submission->academic_year }}</span>
-                            <span class="text-border">&middot;</span>
-                            <span>Submitted {{ $submission->submitted_at ? $submission->submitted_at->format('M d, Y h:i A') : 'Incomplete' }}</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span class="text-muted-foreground">Submitted {{ $submission->submitted_at ? $submission->submitted_at->format('M d, Y h:i A') : 'Incomplete' }}</span>
                         </div>
                     </div>
                 </div>
@@ -106,6 +138,11 @@
                     <x-badge :variant="$isForReview ? 'warning' : 'success'" :icon="$isForReview ? 'exclamation-triangle' : 'check-circle'">
                         {{ $isForReview ? 'FOR REVIEW' : 'ACCEPTABLE' }}
                     </x-badge>
+                    @if($unreviewedFlagsCount > 0)
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-token-md bg-warning-subtle/70 text-warning-foreground border border-warning-border text-xs font-bold tabular-nums">
+                            {{ $unreviewedFlagsCount }} unreviewed
+                        </span>
+                    @endif
                     <x-badge :variant="$guidance['badge_variant']">{{ $guidance['badge_label'] }}</x-badge>
                 </div>
             </div>
@@ -116,30 +153,50 @@
                     <button type="button"
                             role="tab"
                             id="tab-overview"
+                            aria-selected="{{ $initialMainTab === 'overview' ? 'true' : 'false' }}"
+                            tabindex="{{ $initialMainTab === 'overview' ? '0' : '-1' }}"
                             :aria-selected="(activeMainTab === 'overview').toString()"
-                            @click="activeMainTab = 'overview'"
-                            :class="activeMainTab === 'overview' ? 'text-primary border-primary' : 'text-muted-foreground border-transparent hover:text-foreground hover:border-border'"
-                            class="relative min-h-[44px] py-2.5 px-1 border-b-2 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer">
-                        Overview &amp; Guidance
+                            :tabindex="activeMainTab === 'overview' ? 0 : -1"
+                            @click="selectMainTab('overview')"
+                            @keydown="handleWorkspaceTabKeydown($event, 0)"
+                            :class="activeMainTab === 'overview' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                            class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                        <span>Overview &amp; Guidance</span>
+                        @if($unreviewedFlagsCount > 0)
+                            <span class="px-1.5 py-0.5 rounded-full bg-warning-subtle text-warning-foreground border border-warning-border text-[11px] font-bold tabular-nums">
+                                {{ $unreviewedFlagsCount }}
+                            </span>
+                        @endif
                     </button>
                     <button type="button"
                             role="tab"
                             id="tab-responses"
+                            aria-selected="{{ $initialMainTab === 'responses' ? 'true' : 'false' }}"
+                            tabindex="{{ $initialMainTab === 'responses' ? '0' : '-1' }}"
                             :aria-selected="(activeMainTab === 'responses').toString()"
-                            @click="activeMainTab = 'responses'"
-                            :class="activeMainTab === 'responses' ? 'text-primary border-primary' : 'text-muted-foreground border-transparent hover:text-foreground hover:border-border'"
-                            class="relative min-h-[44px] py-2.5 px-1 border-b-2 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer">
-                        Original Student Responses ({{ $submission->responses->count() }})
+                            :tabindex="activeMainTab === 'responses' ? 0 : -1"
+                            @click="selectMainTab('responses')"
+                            @keydown="handleWorkspaceTabKeydown($event, 1)"
+                            :class="activeMainTab === 'responses' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                            class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                        <span>Original Student Responses</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-muted text-foreground/80 text-[11px] font-bold tabular-nums">
+                            {{ $submission->responses->count() }}
+                        </span>
                     </button>
                     @if($studentInfoSheet)
                         <button type="button"
                                 role="tab"
                                 id="tab-sis"
+                                aria-selected="{{ $initialMainTab === 'sis' ? 'true' : 'false' }}"
+                                tabindex="{{ $initialMainTab === 'sis' ? '0' : '-1' }}"
                                 :aria-selected="(activeMainTab === 'sis').toString()"
-                                @click="activeMainTab = 'sis'"
-                                :class="activeMainTab === 'sis' ? 'text-primary border-primary' : 'text-muted-foreground border-transparent hover:text-foreground hover:border-border'"
-                                class="relative min-h-[44px] py-2.5 px-1 border-b-2 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer">
-                            Student Information Sheet
+                                :tabindex="activeMainTab === 'sis' ? 0 : -1"
+                                @click="selectMainTab('sis')"
+                                @keydown="handleWorkspaceTabKeydown($event, 2)"
+                                :class="activeMainTab === 'sis' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                                class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                            <span>Student Information Sheet</span>
                         </button>
                     @endif
                 </div>
@@ -147,7 +204,11 @@
         </div>
 
         <!-- PANEL 1: OVERVIEW & COUNSELING GUIDANCE -->
-        <div role="tabpanel" aria-labelledby="tab-overview" x-show="activeMainTab === 'overview'" x-cloak>
+        <div role="tabpanel"
+             aria-labelledby="tab-overview"
+             @if($initialMainTab !== 'overview') hidden="until-found" @endif
+             :hidden="activeMainTab !== 'overview' ? 'until-found' : false"
+             @beforematch="selectMainTab('overview')">
             <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
 
                 <!-- LEFT COLUMN (xl:col-span-5): COUNSELING GUIDANCE + RESPONSE QUALITY -->
@@ -376,19 +437,26 @@
             </div>
         </div>
 
-        <!-- PANEL 2: ORIGINAL STUDENT RESPONSES (Compact Viewport-Fit Split-Pane Viewer) -->
-        <div role="tabpanel" aria-labelledby="tab-responses" id="student-responses" x-show="activeMainTab === 'responses'" x-cloak class="scroll-mt-4">
-            @include('staff.partials._questionnaire_responses_viewer', [
-                'submission' => $submission,
-                'responsesByCategory' => $responsesByCategory,
-                'inventoryConfig' => $inventoryConfig,
-                'flaggedCategoriesSet' => $flaggedCategoriesSet,
-                'initialSection' => $initialSection,
-                'headingTitle' => 'Original Student Responses',
-                'headingSubtitle' => 'Direct, unmodified answers submitted by the student for manual verification and counseling inspection.',
-                'viewerId' => 'verification-responses',
-                'compactHeader' => true,
-            ])
+        <!-- PANEL 2: ORIGINAL STUDENT RESPONSES (Zero-Scroll Paged Split-Pane Viewer) -->
+        <div role="tabpanel"
+             aria-labelledby="tab-responses"
+             id="student-responses"
+             @if($initialMainTab !== 'responses') hidden="until-found" @endif
+             :hidden="activeMainTab !== 'responses' ? 'until-found' : false"
+             @beforematch="selectMainTab('responses')">
+            <div class="scroll-mt-4">
+                @include('staff.partials._questionnaire_responses_viewer', [
+                    'submission' => $submission,
+                    'responsesByCategory' => $responsesByCategory,
+                    'inventoryConfig' => $inventoryConfig,
+                    'flaggedCategoriesSet' => $flaggedCategoriesSet,
+                    'initialSection' => $initialSection,
+                    'headingTitle' => 'Original Student Responses',
+                    'headingSubtitle' => 'Direct, unmodified answers submitted by the student for manual verification and counseling inspection.',
+                    'viewerId' => 'verification-responses',
+                    'compactHeader' => true,
+                ])
+            </div>
         </div>
 
         <!-- PANEL 3: STUDENT INFORMATION SHEET -->
@@ -431,20 +499,26 @@
                     ],
                 ];
             @endphp
-            <div role="tabpanel" aria-labelledby="tab-sis" x-show="activeMainTab === 'sis'" x-cloak class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
-                @foreach($sisSections as $groupTitle => $fields)
-                    <div class="bg-surface rounded-token-lg border border-border p-4 sm:p-5 shadow-2xs space-y-3">
-                        <h3 class="font-heading font-bold text-base text-foreground pb-2 border-b border-border">{{ $groupTitle }}</h3>
-                        <dl class="space-y-2 text-xs sm:text-sm">
-                            @foreach($fields as $fieldLabel => $fieldVal)
-                                <div class="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-3 py-1 border-b border-border/50 last:border-b-0">
-                                    <dt class="font-medium text-muted-foreground shrink-0">{{ $fieldLabel }}</dt>
-                                    <dd class="font-semibold text-foreground sm:text-right break-words">{{ filled($fieldVal) ? $fieldVal : 'N/A' }}</dd>
-                                </div>
-                            @endforeach
-                        </dl>
-                    </div>
-                @endforeach
+            <div role="tabpanel"
+                 aria-labelledby="tab-sis"
+                 @if($initialMainTab !== 'sis') hidden="until-found" @endif
+                 :hidden="activeMainTab !== 'sis' ? 'until-found' : false"
+                 @beforematch="selectMainTab('sis')">
+                <div class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
+                    @foreach($sisSections as $groupTitle => $fields)
+                        <div class="bg-surface rounded-token-lg border border-border p-4 sm:p-5 shadow-2xs space-y-3">
+                            <h3 class="font-heading font-bold text-base text-foreground pb-2 border-b border-border">{{ $groupTitle }}</h3>
+                            <dl class="space-y-2 text-xs sm:text-sm">
+                                @foreach($fields as $fieldLabel => $fieldVal)
+                                    <div class="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-3 py-1 border-b border-border/50 last:border-b-0">
+                                        <dt class="font-medium text-muted-foreground shrink-0">{{ $fieldLabel }}</dt>
+                                        <dd class="font-semibold text-foreground sm:text-right break-words">{{ filled($fieldVal) ? $fieldVal : 'N/A' }}</dd>
+                                    </div>
+                                @endforeach
+                            </dl>
+                        </div>
+                    @endforeach
+                </div>
             </div>
         @endif
 
