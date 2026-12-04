@@ -142,4 +142,7 @@ if ($host !== '' && $port > 0) {
 fwrite(STDERR, json_encode($report, JSON_UNESCAPED_SLASHES) . PHP_EOL);
 DIAG_EOF
 
+# Temporary one-time migration execution on boot (revert after staging DB is migrated)
+su -p -s /bin/sh www-data -c 'php artisan migrate --force --isolated'
+
 exec /usr/bin/supervisord -c /etc/supervisor/conf.d/supervisord.conf
