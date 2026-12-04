@@ -6,7 +6,7 @@
 ])
 
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="{{ $fit ? 'h-screen h-[100dvh] overflow-hidden' : 'min-h-full' }}">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="{{ $fit ? 'min-h-screen min-h-[100dvh] sm:h-screen sm:h-[100dvh] sm:overflow-hidden' : 'min-h-full' }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -24,34 +24,32 @@
     <!-- Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:ital,opsz,wght@0,6..12,300..900;1,6..12,300..900&family=Varela+Round&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 
     <!-- Scripts & Styles via Vite -->
     @vite(['resources/css/app.css', 'resources/js/app.js'])
 </head>
-<body class="font-sans antialiased text-[#1F1A1A] {{ $fit ? 'h-screen h-[100dvh] overflow-hidden' : 'min-h-screen min-h-[100dvh] overflow-x-clip' }} flex flex-col selection:bg-primary/20 relative">
+<body class="font-sans antialiased text-foreground {{ $fit ? 'min-h-screen min-h-[100dvh] sm:h-screen sm:h-[100dvh] sm:overflow-hidden' : 'min-h-screen min-h-[100dvh] overflow-x-clip' }} flex flex-col selection:bg-primary/20 relative">
 
-    <!-- Full-page Campus Photo Background (Vivid, No Overlay) -->
-    <img 
-        src="{{ asset('images/bg.webp') }}" 
-        alt="" 
-        aria-hidden="true" 
-        class="fixed inset-0 -z-10 w-full h-full object-cover pointer-events-none" 
+    <!-- Full-page Campus Photo Background with Subtle Neutral Scrim -->
+    <img
+        src="{{ asset('images/bg.webp') }}"
+        alt=""
+        aria-hidden="true"
+        class="fixed inset-0 -z-20 w-full h-full object-cover pointer-events-none"
     />
+    <div aria-hidden="true" class="fixed inset-0 -z-10 bg-foreground/25 pointer-events-none"></div>
 
-    <!-- Main Container: Centered both ways -->
-    <main class="w-full {{ $fit ? 'h-full p-4 sm:p-6 lg:p-8' : 'px-3 py-2 sm:p-5 lg:p-6' }} flex-1 min-h-0 flex items-center justify-center">
+    <!-- Main Container -->
+    <main id="main-content" class="w-full {{ $fit ? 'overflow-y-auto p-3 sm:p-6 lg:p-8' : 'px-3 py-2 sm:p-5 lg:p-6' }} flex-1 min-h-0 flex items-center justify-center">
         @if ($proportional)
-            <!-- Proportional Card Shell (Login) -->
-            <div 
-                class="login-proportional-card bg-white rounded-2xl shadow-[0_20px_50px_-12px_rgba(0,0,0,0.45)] flex flex-col transition-all my-auto"
-            >
+            <div class="login-proportional-card bg-surface border border-border rounded-token-lg shadow-xl flex flex-col transition-all my-auto">
                 {{ $slot }}
             </div>
         @else
             <!-- Card Shell -->
-            <div class="w-full min-w-0 {{ $wide ? 'max-w-[720px]' : 'max-w-[460px]' }} mx-auto {{ $fit ? 'max-h-full flex flex-col my-auto' : 'my-auto' }}">
-                <div class="bg-white rounded-2xl border border-[#E8E1D5]/80 shadow-[0_20px_50px_-12px_rgba(0,0,0,0.45)] transition-all {{ $wide ? 'p-6 sm:p-8 flex flex-col min-h-[clamp(560px,78dvh,720px)] max-h-full flex-1' : 'p-4 sm:p-7' }}">
+            <div class="w-full min-w-0 {{ $wide ? 'max-w-[720px]' : 'max-w-[460px]' }} mx-auto {{ $fit ? 'sm:max-h-full flex flex-col my-auto' : 'my-auto' }}">
+                <div class="bg-surface border border-border rounded-token-lg shadow-xl transition-all {{ $wide ? 'p-3.5 sm:p-8 flex flex-col sm:min-h-[clamp(520px,78dvh,720px)] sm:max-h-full flex-1' : 'p-4 sm:p-7' }}">
                     {{ $slot }}
                 </div>
             </div>

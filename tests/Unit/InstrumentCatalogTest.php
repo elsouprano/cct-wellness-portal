@@ -46,11 +46,14 @@ class InstrumentCatalogTest extends TestCase
 
         $ars30 = InstrumentCatalog::get('ars30');
         $this->assertEquals('Academic Resilience Scale (ARS-30)', $ars30);
+
+        $caq = InstrumentCatalog::get('caq');
+        $this->assertEquals('Cognitive Assessment Questionnaire (CAQ)', $caq);
     }
 
     public function test_unconfirmed_codes_return_null_from_catalog(): void
     {
-        $this->assertNull(InstrumentCatalog::get('caq'));
+        $this->assertNull(InstrumentCatalog::get('xyz'));
         $this->assertNull(InstrumentCatalog::get('unknown_xyz'));
     }
 
@@ -59,15 +62,32 @@ class InstrumentCatalogTest extends TestCase
         $this->assertEquals('Depression Anxiety Stress Scales (DASS-21)', InstrumentLabel::for('dass21'));
         $this->assertEquals('Academic Resilience Scale (ARS-30)', InstrumentLabel::for('ars30'));
         $this->assertEquals('Interpersonal Regulation Questionnaire (IRQ)', InstrumentLabel::for('irq'));
+        $this->assertEquals('Cognitive Assessment Questionnaire (CAQ)', InstrumentLabel::for('caq'));
+        $this->assertEquals('CAQ', InstrumentLabel::short('caq'));
     }
 
     public function test_instrument_label_falls_back_to_humanized_for_unconfirmed_codes(): void
     {
-        // Acronyms should be uppercased
-        $this->assertEquals('CAQ', InstrumentLabel::for('caq'));
+        // Unconfirmed short acronyms should be uppercased
+        $this->assertEquals('XYZ', InstrumentLabel::for('xyz'));
 
         // Multi-word / snake_case should be Title Cased
         $this->assertEquals('Unconfirmed Category', InstrumentLabel::for('unconfirmed_category'));
+    }
+
+    public function test_instrument_label_prefers_descriptive_display_name_and_ignores_bare_acronym(): void
+    {
+        $bareAcronym = new QuestionCategory([
+            'name' => 'caq',
+            'display_name' => 'CAQ',
+        ]);
+        $this->assertEquals('Cognitive Assessment Questionnaire (CAQ)', InstrumentLabel::for('caq', $bareAcronym));
+
+        $descriptive = new QuestionCategory([
+            'name' => 'caq',
+            'display_name' => 'Creative Achievement Questionnaire (CAQ)',
+        ]);
+        $this->assertEquals('Creative Achievement Questionnaire (CAQ)', InstrumentLabel::for('caq', $descriptive));
     }
 
     public function test_instrument_label_prefers_model_display_name_when_provided(): void

@@ -33,11 +33,11 @@ class AuthenticatedSessionController extends Controller
 
         $user = Auth::user();
 
-        if ($user && in_array($user->role, ['system_admin', 'guidance_counselor'], true)) {
+        if ($user && ($user->isAdmin() || $user->isCounselor())) {
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'auth.login',
-                module: 'Authentication',
-                description: "{$user->first_name} {$user->last_name} logged in.",
+                module: 'Settings',
+                description: "{$user->first_name} {$user->last_name} signed in to the portal.",
                 subject: $user,
                 actor: $user,
             );
@@ -74,11 +74,11 @@ class AuthenticatedSessionController extends Controller
         $name = $user?->first_name;
         $role = $user?->role;
 
-        if ($user && in_array($user->role, ['system_admin', 'guidance_counselor'], true)) {
+        if ($user && ($user->isAdmin() || $user->isCounselor())) {
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'auth.logout',
-                module: 'Authentication',
-                description: "{$user->first_name} {$user->last_name} logged out.",
+                module: 'Settings',
+                description: "{$user->first_name} {$user->last_name} signed out of the portal.",
                 subject: $user,
                 actor: $user,
             );

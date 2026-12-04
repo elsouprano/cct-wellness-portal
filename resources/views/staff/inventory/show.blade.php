@@ -1,575 +1,526 @@
-@section('title')Review - {{ \Illuminate\Support\Str::limit(trim(($submission->user?->first_name ?? 'Unknown') . ' ' . ($submission->user?->last_name ?? '')), 25) }}@endsection
-<x-staff-layout>
+@section('title')Verification - {{ \Illuminate\Support\Str::limit(trim(($submission->user?->first_name ?? 'Unknown') . ' ' . ($submission->user?->last_name ?? '')), 25) }}@endsection
+@php
+    $assessment = $submission->qualityAssessment;
+    $classification = $submission->quality_classification ?? ($assessment?->classification ?? ($submission->flags->isNotEmpty() ? 'FOR REVIEW' : 'ACCEPTABLE'));
+    $isForReview = $classification === 'FOR REVIEW';
+    $speedMetrics = $assessment?->metrics['speed'] ?? [];
+    $straightLineCategories = collect($assessment?->metrics['straight_line']['categories'] ?? [])
+        ->filter(fn ($m) => isset($m['percentage'], $m['threshold']) && $m['percentage'] >= $m['threshold'])
+        ->all();
+    $contradictionPairs = $assessment?->metrics['contradiction']['flagged_pairs'] ?? [];
+    $flaggedCategoriesSet = $submission->flags->pluck('category')->filter()->unique()->flip();
+
+    $flagsCount = $submission->flags->count();
+    $unreviewedFlagsCount = $submission->flags->where('is_reviewed', false)->count();
+    $allFlagsReviewed = $flagsCount > 0 && $unreviewedFlagsCount === 0;
+    $existingReviewerNotes = $submission->flags->pluck('reviewer_notes')->filter()->first();
+    $latestReviewedFlag = $submission->flags->where('is_reviewed', true)->sortByDesc('reviewed_at')->first();
+
+    $requestedTab = request('tab', 'overview');
+    $validTabs = $studentInfoSheet ? ['overview', 'responses', 'sis'] : ['overview', 'responses'];
+    $initialMainTab = in_array($requestedTab, $validTabs, true) ? $requestedTab : 'overview';
+
+    $firstCategory = $responsesByCategory->keys()->first();
+    $requestedSection = request('section');
+    $initialSection = ($requestedSection && $responsesByCategory->has($requestedSection)) ? $requestedSection : $firstCategory;
+
+    $avgSec = $speedMetrics['avg_seconds_per_item'] ?? ($speedMetrics['average_seconds_per_item'] ?? null);
+    $totalSec = $speedMetrics['total_duration_seconds'] ?? null;
+    $formattedDuration = 'N/A';
+    if ($totalSec !== null) {
+        $mins = intdiv((int) round($totalSec), 60);
+        $secs = (int) round($totalSec) % 60;
+        $formattedDuration = $mins > 0 ? "{$mins}m {$secs}s" : "{$secs}s";
+    }
+
+    $guidance = $counselingGuidance ?? \App\Support\CounselingGuidanceHelper::summarize($submission);
+@endphp
+
+<x-staff-layout :full-width="true" :compact-chrome="true">
     <x-slot name="header">
-        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div>
-                <h2 class="font-heading font-semibold text-xl text-foreground leading-tight">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3 min-w-0">
+                <a href="{{ route('staff.inventory.index') }}" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-token-md bg-surface-subtle hover:bg-muted border border-border text-xs sm:text-sm font-semibold text-foreground transition-colors shrink-0">
+                    <x-icon name="arrow-left" class="w-4 h-4" />
+                    <span>Back to Submissions</span>
+                </a>
+                <h1 class="font-heading font-bold text-lg sm:text-xl lg:text-2xl text-foreground leading-tight truncate">
                     Inventory Verification View
-                </h2>
-                <p class="text-xs text-foreground/60 mt-0.5">
-                    A.Y. {{ $submission->academic_year }} &bull; {{ $submission->user?->first_name ?? 'Unknown' }} {{ $submission->user?->last_name ?? '' }}
-                </p>
+                </h1>
             </div>
-            <div class="flex flex-wrap items-center gap-2.5">
-                <a href="#student-responses" class="btn-secondary text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
-                    <span>View Responses</span>
-                </a>
+
+            <div class="flex flex-wrap items-center gap-2 shrink-0">
                 @if($submission->user)
-                <a href="{{ route('staff.students.show', ['student' => $submission->user, 'tab' => 'responses']) }}" class="btn-secondary text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
-                    <span>Student Profile</span>
-                </a>
+                    <a href="{{ route('staff.students.show', $submission->user) }}" class="btn-secondary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2">
+                        <x-icon name="user" class="w-4 h-4" />
+                        <span>Student Profile</span>
+                    </a>
                 @endif
-                <a href="{{ route('staff.inventory.export', $submission) }}" class="btn-primary text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1.5" target="_blank">
-                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
+                <a href="{{ route('staff.inventory.export', $submission) }}" class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2" target="_blank">
+                    <x-icon name="arrow-down-tray" class="w-4 h-4" />
                     <span>Download PDF</span>
                 </a>
-                <a href="{{ route('staff.inventory.index') }}" class="btn-secondary text-xs px-3.5 py-2 rounded-xl inline-flex items-center gap-1">&larr; Back</a>
             </div>
         </div>
     </x-slot>
 
-    <div class="py-12">
-        <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
+    <div class="space-y-4" x-data="{
+            activeMainTab: @js($initialMainTab),
+            workspaceTabs: @js($validTabs),
+            selectMainTab(tab) {
+                if (!tab) return;
+                this.activeMainTab = tab;
+            },
+            handleWorkspaceTabKeydown(e, idx) {
+                let targetIdx = null;
+                if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+                    targetIdx = (idx + 1) % this.workspaceTabs.length;
+                } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
+                    targetIdx = (idx - 1 + this.workspaceTabs.length) % this.workspaceTabs.length;
+                } else if (e.key === 'Home') {
+                    targetIdx = 0;
+                } else if (e.key === 'End') {
+                    targetIdx = this.workspaceTabs.length - 1;
+                }
+                if (targetIdx !== null) {
+                    e.preventDefault();
+                    const nextTab = this.workspaceTabs[targetIdx];
+                    if (nextTab) {
+                        this.selectMainTab(nextTab);
+                        this.$nextTick(() => {
+                            const btn = document.getElementById('tab-' + nextTab);
+                            if (btn) btn.focus();
+                        });
+                    }
+                }
+            }
+         }">
 
-            @if(session('status'))
-                <div class="bg-emerald-50 border-l-4 border-emerald-500 p-4 rounded-r-xl text-emerald-800 text-sm font-medium shadow-sm">
-                    {{ session('status') }}
+        @if(session('status'))
+            <div class="p-3.5 rounded-token-lg bg-success-subtle border border-success-border text-success-foreground text-sm font-medium flex items-center gap-2.5 shadow-2xs">
+                <x-icon name="check-circle" class="w-4 h-4 text-success shrink-0" />
+                <span>{{ session('status') }}</span>
+            </div>
+        @endif
+
+        <!-- Unified Student Identity & Accessible Workspace Tabs Card -->
+        <div class="bg-surface rounded-token-lg border border-border shadow-2xs overflow-hidden">
+            <div class="px-4 sm:px-5 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                <div class="flex items-center gap-3.5 min-w-0">
+                    <div class="w-11 h-11 rounded-full overflow-hidden shrink-0 ring-2 ring-border/70 border border-border bg-surface-subtle flex items-center justify-center">
+                        @if($submission->user)
+                            <img src="{{ $submission->user->avatar_url }}" alt="Avatar" width="44" height="44" loading="lazy" decoding="async" class="w-full h-full object-cover" />
+                        @else
+                            <span class="text-sm font-bold text-muted-foreground">?</span>
+                        @endif
+                    </div>
+                    <div class="min-w-0">
+                        <h2 class="font-heading font-bold text-base sm:text-lg text-foreground truncate leading-snug">
+                            {{ $submission->user ? trim("{$submission->user->last_name}, {$submission->user->first_name} {$submission->user->middle_initial}") : 'Unknown Student' }}
+                        </h2>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-foreground/80 mt-1 tabular-nums">
+                            <span class="font-mono font-semibold text-foreground bg-surface-subtle border border-border px-2 py-0.5 rounded-token-sm">
+                                ID: {{ $submission->user?->student_id ?? 'N/A' }}
+                            </span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span class="font-medium">{{ $submission->user?->structuredProgram?->code ?? $submission->user?->program ?? 'N/A' }}{{ $submission->user?->section ? ' ' . $submission->user->section : '' }}</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span>{{ $submission->user?->year_level ? (str_contains(strtolower($submission->user->year_level), 'year') ? $submission->user->year_level : $submission->user->year_level . ' Year') : 'N/A' }}</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span>A.Y. {{ $submission->academic_year }}</span>
+                            <span class="text-border" aria-hidden="true">&middot;</span>
+                            <span class="text-muted-foreground">Submitted {{ $submission->submitted_at ? $submission->submitted_at->format('M d, Y h:i A') : 'Incomplete' }}</span>
+                        </div>
+                    </div>
                 </div>
-            @endif
 
-            <!-- Student Profile Information -->
-            <div class="bg-white overflow-hidden shadow-sm sm:rounded-3xl border border-border p-6 sm:p-8">
-                <h3 class="text-xl font-heading font-semibold mb-4 text-primary border-b border-border pb-2">Student Information</h3>
-                <div class="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm items-center">
-                    <div class="flex items-center gap-4 col-span-2 md:col-span-1">
-                        <div class="w-12 h-12 rounded-full overflow-hidden shrink-0 border border-border shadow-sm bg-muted/40 flex items-center justify-center">
-                            @if($submission->user)
-                                <img src="{{ $submission->user->avatar_url }}" alt="Avatar" width="48" height="48" loading="lazy" decoding="async" class="w-full h-full object-cover" />
-                            @else
-                                <span class="text-xs font-bold text-foreground/40">?</span>
-                            @endif
-                        </div>
-                        <div>
-                            <span class="block text-foreground/60 font-medium">Name</span>
-                            <span class="block font-semibold text-foreground">{{ $submission->user ? trim("{$submission->user->last_name}, {$submission->user->first_name} {$submission->user->middle_initial}") : 'Unknown Student' }}</span>
-                        </div>
-                    </div>
-                    <div>
-                        <span class="block text-foreground/60 font-medium">Program & Section</span>
-                        <span class="block font-semibold text-foreground">{{ $submission->user?->structuredProgram?->code ?? $submission->user?->program ?? 'N/A' }} - {{ $submission->user?->section ?: 'N/A' }}</span>
-                    </div>
-                    <div>
-                        <span class="block text-foreground/60 font-medium">Year Level</span>
-                        <span class="block font-semibold text-foreground">{{ $submission->user?->year_level ?? 'N/A' }}</span>
-                    </div>
-                    <div>
-                        <span class="block text-foreground/60 font-medium">Submitted At</span>
-                        <span class="block font-semibold text-foreground">{{ $submission->submitted_at ? $submission->submitted_at->format('M d, Y h:i A') : 'Incomplete' }}</span>
-                    </div>
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
+                    <x-badge :variant="$isForReview ? 'warning' : 'success'" :icon="$isForReview ? 'exclamation-triangle' : 'check-circle'">
+                        {{ $isForReview ? 'FOR REVIEW' : 'ACCEPTABLE' }}
+                    </x-badge>
+                    @if($unreviewedFlagsCount > 0)
+                        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-token-md bg-warning-subtle/70 text-warning-foreground border border-warning-border text-xs font-bold tabular-nums">
+                            {{ $unreviewedFlagsCount }} unreviewed
+                        </span>
+                    @endif
+                    <x-badge :variant="$guidance['badge_variant']">{{ $guidance['badge_label'] }}</x-badge>
                 </div>
             </div>
 
-            <!-- AUTOMATIC RESPONSE QUALITY ASSESSMENT CARD -->
-            @php
-                $assessment = $submission->qualityAssessment;
-                $classification = $submission->quality_classification ?? ($assessment?->classification ?? ($submission->flags->isNotEmpty() ? 'FOR REVIEW' : 'ACCEPTABLE'));
-                $isForReview = $classification === 'FOR REVIEW';
-                $timingDetails = $assessment?->metrics['speed'] ?? [];
-            @endphp
-
-            <div class="bg-white overflow-hidden shadow-sm sm:rounded-3xl border {{ $isForReview ? 'border-amber-300 ring-1 ring-amber-200' : 'border-emerald-200 ring-1 ring-emerald-100' }}">
-                <div class="px-6 py-4 border-b {{ $isForReview ? 'bg-amber-50/70 border-amber-200' : 'bg-emerald-50/60 border-emerald-100' }} flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                    <div>
-                        <div class="flex items-center gap-3">
-                            <span class="text-xs font-semibold text-foreground/60 uppercase tracking-wide">Respondent #{{ $submission->user?->student_id ?? $submission->id }}</span>
-                            <span class="text-xs text-foreground/40">&bull;</span>
-                            <span class="text-xs font-medium text-foreground/60">
-                                @if($assessment)
-                                    Assessed {{ $assessment->assessed_at?->format('M d, Y h:i A') }} (Version {{ $assessment->version }})
-                                @else
-                                    Automated Assessment
-                                @endif
-                            </span>
-                        </div>
-                        <h3 class="text-xl font-heading font-bold text-foreground mt-0.5">
-                            Response Quality Assessment
-                        </h3>
-                    </div>
-
-                    <div class="flex items-center gap-3">
-                        @if($isForReview)
-                            <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 shadow-sm">
-                                <svg class="w-4 h-4 text-amber-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                                </svg>
-                                FOR REVIEW
-                            </span>
-                        @else
-                            <span class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-sm">
-                                <svg class="w-4 h-4 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                                </svg>
-                                ACCEPTABLE
+            <!-- Single-Row Scrollable Workspace Tabs Attached Inside Header Card -->
+            <div class="px-4 sm:px-5 bg-surface-subtle/50 border-t border-border overflow-x-auto overflow-y-hidden">
+                <div role="tablist" aria-label="Verification workspace sections" class="flex items-center gap-6 min-w-max">
+                    <button type="button"
+                            role="tab"
+                            id="tab-overview"
+                            aria-selected="{{ $initialMainTab === 'overview' ? 'true' : 'false' }}"
+                            tabindex="{{ $initialMainTab === 'overview' ? '0' : '-1' }}"
+                            :aria-selected="(activeMainTab === 'overview').toString()"
+                            :tabindex="activeMainTab === 'overview' ? 0 : -1"
+                            @click="selectMainTab('overview')"
+                            @keydown="handleWorkspaceTabKeydown($event, 0)"
+                            :class="activeMainTab === 'overview' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                            class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                        <span>Overview &amp; Guidance</span>
+                        @if($unreviewedFlagsCount > 0)
+                            <span class="px-1.5 py-0.5 rounded-full bg-warning-subtle text-warning-foreground border border-warning-border text-[11px] font-bold tabular-nums">
+                                {{ $unreviewedFlagsCount }}
                             </span>
                         @endif
-
-                        <form method="POST" action="{{ route('staff.inventory.reassess', $submission) }}" class="inline"
-                              data-confirm="save"
-                              data-confirm-title="Re-evaluate Submission"
-                              data-confirm-message="Re-evaluate response quality against current settings and correlated pairs?"
-                              data-confirm-button="Re-evaluate">
-                            @csrf
-                            <button type="submit" class="btn-secondary text-xs px-3 py-1.5 hover:bg-muted font-medium cursor-pointer" title="Re-evaluate response quality against current settings and correlated pairs">
-                                Re-evaluate
-                            </button>
-                        </form>
-                    </div>
-                </div>
-
-                <div class="p-6 space-y-6">
-                    @if($isForReview)
-                        <!-- Simplified Neutral Guidance Note -->
-                        <div class="p-4 bg-amber-50/70 rounded-2xl border border-amber-200 text-amber-950 text-sm leading-relaxed flex items-center gap-3">
-                            <span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-200 text-amber-900 font-bold text-xs shrink-0">!</span>
-                            <div>
-                                <span class="font-semibold text-amber-900">Guidance Note:</span> Some responses may need verification. Review the items below to determine whether further checking is necessary.
-                            </div>
-                        </div>
-
-                        <!-- Detected Indicators List -->
-                        <div class="space-y-4">
-                            <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/60">
-                                <h4 class="text-xs font-bold uppercase tracking-wider text-foreground/70">
-                                    Detected Indicators &amp; Evidence
-                                </h4>
-                                <a href="#student-responses" class="text-xs text-primary hover:underline font-semibold inline-flex items-center gap-1">
-                                    Jump to Full Questionnaire &darr;
-                                </a>
-                            </div>
-
-                            @php
-                                $indicatorCount = 0;
-                                $contradictionPairs = $assessment?->metrics['contradiction']['flagged_pairs'] ?? [];
-                                $straightLineCategories = $assessment?->metrics['straight_line']['categories'] ?? [];
-                                $speedMetrics = $assessment?->metrics['speed'] ?? [];
-                            @endphp
-
-                            <!-- 1. Possible Inconsistent Answers -->
-                            @if(!empty($contradictionPairs))
-                                @foreach($contradictionPairs as $pair)
-                                    @php $indicatorCount++; @endphp
-                                    <div class="p-5 rounded-2xl bg-white border border-border shadow-2xs space-y-3.5" x-data="{ showDetails: false }">
-                                        <div class="flex flex-wrap items-start justify-between gap-3">
-                                            <div class="flex items-start gap-3">
-                                                <span class="w-7 h-7 rounded-full bg-amber-100 text-amber-900 border border-amber-200 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                                                    {{ $indicatorCount }}
-                                                </span>
-                                                <div>
-                                                    <div class="flex flex-wrap items-center gap-2">
-                                                        <h5 class="text-sm font-bold text-foreground">Possible Inconsistent Answers</h5>
-                                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Consistency</span>
-                                                    </div>
-                                                    <p class="text-xs text-foreground/65 mt-0.5">
-                                                        {{ \App\Support\InstrumentLabel::for($pair['category'] ?? null) }} &bull; Questions {{ $pair['item_a']['item_number'] ?? 'A' }} &amp; {{ $pair['item_b']['item_number'] ?? 'B' }}
-                                                    </p>
-                                                </div>
-                                            </div>
-                                            <button type="button" @click="showDetails = !showDetails" class="text-xs text-foreground/80 hover:text-primary font-semibold bg-muted/50 hover:bg-muted border border-border px-3 py-1.5 rounded-xl transition-colors cursor-pointer">
-                                                <span x-text="showDetails ? 'Hide Details' : 'View Context'">View Context</span>
-                                            </button>
-                                        </div>
-
-                                        <!-- Evidence Preview -->
-                                        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
-                                            <div class="p-3.5 bg-muted/30 rounded-xl border border-border/70 text-xs space-y-1.5">
-                                                <div class="flex items-center justify-between gap-2">
-                                                    <span class="font-bold text-foreground/75">Question {{ $pair['item_a']['item_number'] }}</span>
-                                                    <span class="font-bold text-primary px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20">{{ $pair['item_a']['response'] }}</span>
-                                                </div>
-                                                <p class="text-foreground/85 leading-snug">"{{ $pair['item_a']['prompt'] }}"</p>
-                                            </div>
-
-                                            <div class="p-3.5 bg-muted/30 rounded-xl border border-border/70 text-xs space-y-1.5">
-                                                <div class="flex items-center justify-between gap-2">
-                                                    <span class="font-bold text-foreground/75">Question {{ $pair['item_b']['item_number'] }}</span>
-                                                    <span class="font-bold text-primary px-2 py-0.5 rounded-md bg-primary/10 border border-primary/20">{{ $pair['item_b']['response'] }}</span>
-                                                </div>
-                                                <p class="text-foreground/85 leading-snug">"{{ $pair['item_b']['prompt'] }}"</p>
-                                            </div>
-                                        </div>
-
-                                        <p class="text-xs text-foreground/75 leading-relaxed">
-                                            <span class="font-semibold text-foreground">Explanation:</span> These answers differ from the expected response pattern for related questions.
-                                        </p>
-
-                                        <!-- Collapsible details for counselor insight -->
-                                        <div x-show="showDetails" style="display: none;" class="pt-2.5 text-xs text-foreground/65 border-t border-border/60 space-y-1">
-                                            <div>Expected Relationship: <span class="font-medium text-foreground capitalize">{{ $pair['relationship_type'] ?? 'Related' }}</span></div>
-                                            @if(!empty($pair['notes']))
-                                                <div>Item Context: {{ $pair['notes'] }}</div>
-                                            @endif
-                                        </div>
-                                    </div>
-                                @endforeach
-                            @endif
-
-                            <!-- 2. Repeated Answer Pattern (Straight-lining) -->
-                            @if($assessment && $assessment->hasStraightLineFlag())
-                                @foreach($straightLineCategories as $catName => $catMetric)
-                                    @if(isset($catMetric['percentage']) && isset($catMetric['threshold']) && $catMetric['percentage'] >= $catMetric['threshold'])
-                                        @php $indicatorCount++; @endphp
-                                        <div class="p-5 rounded-2xl bg-white border border-border shadow-2xs space-y-3">
-                                            <div class="flex items-start gap-3">
-                                                <span class="w-7 h-7 rounded-full bg-amber-100 text-amber-900 border border-amber-200 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                                                    {{ $indicatorCount }}
-                                                </span>
-                                                <div>
-                                                    <div class="flex flex-wrap items-center gap-2">
-                                                        <h5 class="text-sm font-bold text-foreground">Repeated Answer Pattern</h5>
-                                                        <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Response Pattern</span>
-                                                    </div>
-                                                    <p class="text-xs text-foreground/65 mt-0.5">
-                                                        {{ \App\Support\InstrumentLabel::for($catName) }}
-                                                    </p>
-                                                </div>
-                                            </div>
-
-                                            <div class="p-3.5 bg-muted/30 rounded-xl border border-border/70 text-xs text-foreground/85">
-                                                Selected <span class="font-bold text-foreground">"{{ $catMetric['repeated_value'] ?? 'N/A' }}"</span> for <span class="font-bold text-foreground">{{ $catMetric['max_frequency'] ?? '0' }} of {{ $catMetric['total_items'] ?? '0' }}</span> items ({{ number_format($catMetric['percentage'] ?? 0, 1) }}%).
-                                            </div>
-
-                                            <p class="text-xs text-foreground/75 leading-relaxed">
-                                                <span class="font-semibold text-foreground">Explanation:</span> The identical answer choice was selected repeatedly across consecutive items.
-                                            </p>
-                                        </div>
-                                    @endif
-                                @endforeach
-                            @endif
-
-                            <!-- 3. Fast Completion (Speed) -->
-                            @if($assessment && $assessment->hasSpeedFlag())
-                                @php $indicatorCount++; @endphp
-                                <div class="p-5 rounded-2xl bg-white border border-border shadow-2xs space-y-3">
-                                    <div class="flex items-start gap-3">
-                                        <span class="w-7 h-7 rounded-full bg-amber-100 text-amber-900 border border-amber-200 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                                            {{ $indicatorCount }}
-                                        </span>
-                                        <div>
-                                            <div class="flex flex-wrap items-center gap-2">
-                                                <h5 class="text-sm font-bold text-foreground">Fast Completion</h5>
-                                                <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">Completion Time</span>
-                                            </div>
-                                            <p class="text-xs text-foreground/65 mt-0.5">Entire Inventory Submission</p>
-                                        </div>
-                                    </div>
-
-                                    @php
-                                        $totalSec = $speedMetrics['total_duration_seconds'] ?? null;
-                                        $formattedDuration = 'N/A';
-                                        if ($totalSec !== null) {
-                                            $mins = intdiv((int) round($totalSec), 60);
-                                            $secs = (int) round($totalSec) % 60;
-                                            $formattedDuration = $mins > 0 ? "{$mins}m {$secs}s" : "{$secs}s";
-                                        }
-                                        $avgSec = $speedMetrics['avg_seconds_per_item'] ?? ($speedMetrics['average_seconds_per_item'] ?? null);
-                                    @endphp
-                                    <div class="p-3.5 bg-muted/30 rounded-xl border border-border/70 text-xs grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                        <div>
-                                            <span class="text-foreground/60">Total Duration:</span>
-                                            <span class="font-bold text-foreground ml-1">{{ $speedMetrics['total_duration_formatted'] ?? $formattedDuration }}</span>
-                                        </div>
-                                        <div>
-                                            <span class="text-foreground/60">Average per Item:</span>
-                                            <span class="font-bold text-amber-800 ml-1">{{ $avgSec !== null ? $avgSec . 's / item' : 'N/A' }}</span>
-                                        </div>
-                                    </div>
-
-                                    <p class="text-xs text-foreground/75 leading-relaxed">
-                                        <span class="font-semibold text-foreground">Explanation:</span> The questionnaire was completed noticeably faster than typical reading and comprehension time.
-                                    </p>
-                                </div>
-                            @endif
-
-                            <!-- Fallback for legacy flags if assessment metrics not populated -->
-                            @if($indicatorCount === 0 && $submission->flags->isNotEmpty())
-                                @foreach($submission->flags as $flag)
-                                    @php $indicatorCount++; @endphp
-                                    <div class="p-4 rounded-xl bg-white border border-amber-200 shadow-xs flex items-start gap-3">
-                                        <span class="w-6 h-6 rounded-full bg-amber-100 text-amber-800 font-bold text-xs flex items-center justify-center shrink-0 mt-0.5">
-                                            {{ $indicatorCount }}
-                                        </span>
-                                        <div class="text-xs text-foreground/90 space-y-1">
-                                            <div class="font-bold text-sm text-foreground">{{ $flag->readable_description }}</div>
-                                            @if(!empty($flag->description) && $flag->description !== $flag->readable_description && !str_contains($flag->description, '_'))
-                                                <p>{{ $flag->description }}</p>
-                                            @endif
-                                        </div>
-                                    </div>
-                                @endforeach
-                            @endif
-                        </div>
-
-                        <!-- Counselor Flag Review & Notes Section -->
-                        @if($submission->flags->isNotEmpty())
-                            <div class="pt-4 border-t border-border space-y-3">
-                                <h4 class="text-xs font-bold uppercase tracking-wider text-foreground/60">
-                                    Counselor Review Verification Actions
-                                </h4>
-
-                                <div class="space-y-3">
-                                    @foreach($submission->flags as $flag)
-                                        <div class="p-4 rounded-xl border {{ $flag->is_reviewed ? 'bg-muted/40 border-border opacity-85' : 'bg-white border-destructive/20 shadow-sm' }} flex flex-col md:flex-row md:items-center justify-between gap-4">
-                                            <div class="space-y-1">
-                                                <div class="flex items-center gap-2">
-                                                    @if($flag->is_reviewed)
-                                                        <span class="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                                                            ✓ Reviewed by {{ $flag->reviewer->first_name ?? 'Staff' }} on {{ $flag->reviewed_at?->format('M d, Y') }}
-                                                        </span>
-                                                    @else
-                                                        <span class="inline-flex items-center text-xs font-bold text-destructive bg-destructive/10 px-2.5 py-0.5 rounded-full">
-                                                            {{ $flag->readable_description }}
-                                                        </span>
-                                                    @endif
-                                                </div>
-
-                                                @if($flag->is_reviewed && $flag->reviewer_notes)
-                                                    <div class="text-xs text-foreground/70 bg-white p-2.5 rounded-lg border border-border mt-1">
-                                                        <span class="font-semibold text-foreground/80">Reviewer Note:</span> {{ $flag->reviewer_notes }}
-                                                    </div>
-                                                @endif
-                                            </div>
-
-                                            @if(!$flag->is_reviewed)
-                                                <form method="POST" action="{{ route('staff.inventory.flags.review', $flag) }}" class="flex flex-col sm:flex-row items-end sm:items-center gap-2 shrink-0"
-                                                      data-confirm="save"
-                                                      data-confirm-title="Mark Flag as Reviewed"
-                                                      data-confirm-message="Are you sure you want to mark this flag as reviewed?">
-                                                    @csrf
-                                                    @method('PATCH')
-                                                    <input type="text" name="reviewer_notes" placeholder="Optional review note..." class="text-xs border-border rounded-lg shadow-sm focus:ring-primary focus:border-primary py-1.5 px-3 w-56">
-                                                    <button type="submit" class="btn-primary text-xs py-1.5 px-3 shrink-0">
-                                                        Mark Reviewed
-                                                    </button>
-                                                </form>
-                                            @endif
-                                        </div>
-                                    @endforeach
-                                </div>
-                            </div>
-                        @endif
-
-                    @else
-                        <!-- ACCEPTABLE DETAILS -->
-                        <div class="p-5 bg-emerald-50/40 rounded-2xl border border-emerald-100 flex items-start gap-4">
-                            <div class="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0 mt-0.5">
-                                <svg class="w-5 h-5 text-emerald-700" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M5 13l4 4L19 7" />
-                                </svg>
-                            </div>
-                            <div>
-                                <h4 class="font-heading font-bold text-emerald-950 text-base">
-                                    No Response Quality Concerns Detected
-                                </h4>
-                                <p class="text-sm text-emerald-800/80 mt-1 leading-relaxed">
-                                    All responses satisfied deterministic quality checks. Pacing, response diversity across question batteries, and paired question consistency were verified within acceptable normal thresholds.
-                                </p>
-                                <div class="mt-3 flex flex-wrap gap-4 text-xs font-medium text-emerald-900/70">
-                                    <span>&bull; Pacing: Normal ({{ $timingDetails['avg_seconds_per_item'] ?? 'N/A' }}s/question)</span>
-                                    <span>&bull; Response Variation: Satisfactory</span>
-                                    <span>&bull; Contradictions: None detected</span>
-                                </div>
-                            </div>
-                        </div>
+                    </button>
+                    <button type="button"
+                            role="tab"
+                            id="tab-responses"
+                            aria-selected="{{ $initialMainTab === 'responses' ? 'true' : 'false' }}"
+                            tabindex="{{ $initialMainTab === 'responses' ? '0' : '-1' }}"
+                            :aria-selected="(activeMainTab === 'responses').toString()"
+                            :tabindex="activeMainTab === 'responses' ? 0 : -1"
+                            @click="selectMainTab('responses')"
+                            @keydown="handleWorkspaceTabKeydown($event, 1)"
+                            :class="activeMainTab === 'responses' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                            class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                        <span>Original Student Responses</span>
+                        <span class="px-1.5 py-0.5 rounded-full bg-muted text-foreground/80 text-[11px] font-bold tabular-nums">
+                            {{ $submission->responses->count() }}
+                        </span>
+                    </button>
+                    @if($studentInfoSheet)
+                        <button type="button"
+                                role="tab"
+                                id="tab-sis"
+                                aria-selected="{{ $initialMainTab === 'sis' ? 'true' : 'false' }}"
+                                tabindex="{{ $initialMainTab === 'sis' ? '0' : '-1' }}"
+                                :aria-selected="(activeMainTab === 'sis').toString()"
+                                :tabindex="activeMainTab === 'sis' ? 0 : -1"
+                                @click="selectMainTab('sis')"
+                                @keydown="handleWorkspaceTabKeydown($event, 2)"
+                                :class="activeMainTab === 'sis' ? 'text-primary after:border-primary' : 'text-muted-foreground after:border-transparent hover:text-foreground hover:after:border-border'"
+                                class="relative min-h-[42px] py-2 px-1 text-sm font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-2 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary after:content-[''] after:absolute after:inset-x-0 after:bottom-0 after:border-b-[3px]">
+                            <span>Student Information Sheet</span>
+                        </button>
                     @endif
                 </div>
             </div>
+        </div>
 
-            <!-- ORIGINAL STUDENT RESPONSES INSPECTION PANEL -->
-            <div id="student-responses" class="bg-white rounded-3xl shadow-sm border border-border overflow-hidden scroll-mt-6" x-data="{ expandedCategory: '{{ $responsesByCategory->keys()->first() }}' }">
-                <div class="px-6 py-5 border-b border-border bg-muted/20 space-y-4">
-                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                        <div>
-                            <h3 class="text-lg font-heading font-bold text-foreground">
-                                Original Student Responses
-                            </h3>
-                            <p class="text-xs text-foreground/60 mt-0.5">
-                                Direct, unmodified answers submitted by the student for manual verification and counseling inspection.
-                            </p>
+        <!-- PANEL 1: OVERVIEW & COUNSELING GUIDANCE -->
+        <div role="tabpanel"
+             aria-labelledby="tab-overview"
+             @if($initialMainTab !== 'overview') hidden="until-found" @endif
+             :hidden="activeMainTab !== 'overview' ? 'until-found' : false"
+             @beforematch="selectMainTab('overview')">
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+                <!-- LEFT COLUMN (xl:col-span-5): COUNSELING GUIDANCE + RESPONSE QUALITY -->
+                <div class="xl:col-span-5 space-y-5">
+                    <!-- Card 1: Actionable Counseling Interpretation -->
+                    <div class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4">
+                        <div class="pb-3 border-b border-border">
+                            <h3 class="font-heading font-bold text-base sm:text-lg text-foreground">Counseling Interpretation &amp; Recommended Next Steps</h3>
                         </div>
-                        <span class="text-xs font-semibold text-foreground/60">
-                            {{ $responsesByCategory->count() }} {{ \Illuminate\Support\Str::plural('category', $responsesByCategory->count()) }}
-                        </span>
-                    </div>
 
-                    <!-- Mobile Category Select (< sm) -->
-                    <div class="sm:hidden">
-                        <label for="mobile-verification-category" class="sr-only">Select Questionnaire Category</label>
-                        <select id="mobile-verification-category" x-model="expandedCategory" class="w-full rounded-xl border-border text-sm font-medium focus:border-primary focus:ring-primary bg-white">
-                            @foreach($responsesByCategory->keys() as $catName)
-                                <option value="{{ $catName }}">{{ \App\Support\InstrumentLabel::for($catName) }} ({{ $responsesByCategory[$catName]->count() }})</option>
+                        <div class="space-y-1.5">
+                            <p class="text-sm sm:text-base font-semibold text-foreground">{{ $guidance['headline'] }}</p>
+                            <p class="text-xs sm:text-sm text-muted-foreground leading-relaxed">{{ $guidance['summary'] }}</p>
+                        </div>
+
+                        <ul class="space-y-2.5 text-xs sm:text-sm text-foreground">
+                            @foreach($guidance['actions'] as $actionItem)
+                                <li class="flex items-start gap-2.5 leading-snug">
+                                    <x-icon name="check-circle" class="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                                    <span>{{ $actionItem }}</span>
+                                </li>
                             @endforeach
-                        </select>
+                        </ul>
                     </div>
 
-                    <!-- Desktop/Tablet Wrapping Category Pills (sm+) -->
-                    <div class="hidden sm:flex flex-wrap items-center gap-2">
-                        @foreach($responsesByCategory->keys() as $catName)
-                            <button type="button" 
-                                    @click="expandedCategory = '{{ $catName }}'"
-                                    :class="expandedCategory === '{{ $catName }}' ? 'bg-primary text-white font-semibold border-primary shadow-2xs' : 'bg-white text-foreground/80 border-border hover:bg-muted'"
-                                    class="px-3 py-1.5 rounded-xl border text-xs transition-colors font-medium cursor-pointer">
-                                {{ \App\Support\InstrumentLabel::for($catName) }} ({{ $responsesByCategory[$catName]->count() }})
-                            </button>
-                        @endforeach
+                    <!-- Card 2: Response Quality Assessment -->
+                    <div class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4">
+                        <div class="pb-3 border-b border-border">
+                            <h3 class="font-heading font-bold text-base sm:text-lg text-foreground">Response Quality Assessment</h3>
+                        </div>
+
+                        <!-- Clean Horizontal 3-Metric Divider Strip -->
+                        <div class="grid grid-cols-3 divide-x divide-border py-2 border-y border-border/70 text-center">
+                            <div class="px-2">
+                                <div class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Pacing</div>
+                                <div class="text-sm sm:text-base font-bold text-foreground mt-0.5 tabular-nums">
+                                    {{ $avgSec !== null ? $avgSec . 's/item' : 'Normal' }}
+                                </div>
+                            </div>
+                            <div class="px-2">
+                                <div class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Variation</div>
+                                <div class="text-sm sm:text-base font-bold {{ !empty($straightLineCategories) ? 'text-warning-foreground' : 'text-foreground' }} mt-0.5">
+                                    {{ !empty($straightLineCategories) ? count($straightLineCategories) . ' flagged' : 'Satisfactory' }}
+                                </div>
+                            </div>
+                            <div class="px-2">
+                                <div class="text-xs font-medium text-muted-foreground uppercase tracking-wide">Consistency</div>
+                                <div class="text-sm sm:text-base font-bold {{ !empty($contradictionPairs) ? 'text-warning-foreground' : 'text-foreground' }} mt-0.5">
+                                    {{ !empty($contradictionPairs) ? count($contradictionPairs) . ' ' . \Illuminate\Support\Str::plural('pair', count($contradictionPairs)) : 'Consistent' }}
+                                </div>
+                            </div>
+                        </div>
+
+                        @if($isForReview)
+                            <!-- Unified Submission-Level Counselor Verification Action -->
+                            @if($flagsCount > 0)
+                                <div class="rounded-token-md border {{ $allFlagsReviewed ? 'bg-success-subtle/50 border-success-border' : 'bg-warning-subtle/45 border-warning-border' }} p-3.5 space-y-2.5">
+                                    <div class="flex items-center justify-between gap-2">
+                                        <span class="text-xs sm:text-sm font-bold {{ $allFlagsReviewed ? 'text-success-foreground' : 'text-warning-foreground' }}">
+                                            @if($allFlagsReviewed)
+                                                Verified by {{ $latestReviewedFlag?->reviewer?->first_name ?? 'Staff' }} on {{ $latestReviewedFlag?->reviewed_at?->format('M d, Y') }}
+                                            @else
+                                                {{ $unreviewedFlagsCount }} {{ \Illuminate\Support\Str::plural('indicator', $unreviewedFlagsCount) }} awaiting verification
+                                            @endif
+                                        </span>
+                                    </div>
+
+                                    @if($allFlagsReviewed && $existingReviewerNotes)
+                                        <p class="text-xs sm:text-sm text-foreground/85 bg-surface rounded-token-sm p-2.5 border border-border">
+                                            <span class="font-semibold">Note:</span> {{ $existingReviewerNotes }}
+                                        </p>
+                                    @endif
+
+                                    <form method="POST" action="{{ route('staff.flags.review-submission', $submission) }}"
+                                          class="flex flex-col sm:flex-row items-stretch sm:items-center gap-2"
+                                          data-confirm="save"
+                                          data-confirm-title="{{ $allFlagsReviewed ? 'Unmark Flagged Submission' : 'Mark Submission Reviewed' }}"
+                                          data-confirm-message="{{ $allFlagsReviewed ? 'Reset all flags on this submission back to unreviewed?' : 'Mark all quality indicators for this submission as reviewed?' }}">
+                                        @csrf
+                                        @method('PATCH')
+                                        <input type="hidden" name="action" value="{{ $allFlagsReviewed ? 'unreview' : 'review' }}">
+                                        @if(!$allFlagsReviewed)
+                                            <input type="text" name="reviewer_notes" value="{{ $existingReviewerNotes }}" placeholder="Optional verification note..." class="input-field flex-1 text-xs sm:text-sm py-2 px-3 min-h-[40px]">
+                                            <button type="submit" class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 shrink-0 justify-center">
+                                                Mark Reviewed
+                                            </button>
+                                        @else
+                                            <button type="submit" class="btn-secondary text-xs sm:text-sm min-h-[40px] py-2 px-4 shrink-0 justify-center">
+                                                Unmark Review
+                                            </button>
+                                        @endif
+                                    </form>
+                                </div>
+                            @endif
+
+                            <!-- Clean Hairline Accordion Flag Evidence (Closed by Default) -->
+                            <div class="divide-y divide-border border-t border-border">
+                                @if($assessment && $assessment->hasSpeedFlag())
+                                    <div class="py-3 space-y-1">
+                                        <div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-semibold text-foreground">
+                                            <span class="inline-flex items-center gap-2">
+                                                <x-icon name="bolt" class="w-4 h-4 text-warning-foreground shrink-0" />
+                                                <span>Fast Completion</span>
+                                            </span>
+                                            <span class="text-warning-foreground font-bold tabular-nums">{{ $avgSec !== null ? $avgSec . 's / item' : 'N/A' }} ({{ $speedMetrics['total_duration_formatted'] ?? $formattedDuration }})</span>
+                                        </div>
+                                        <p class="text-xs text-muted-foreground pl-6 leading-relaxed">
+                                            Completed faster than typical reading time across items.
+                                        </p>
+                                    </div>
+                                @endif
+
+                                @if(!empty($straightLineCategories))
+                                    <details class="group">
+                                        <summary class="list-none py-3 text-xs sm:text-sm font-semibold text-foreground cursor-pointer flex items-center gap-2 hover:text-primary transition-colors">
+                                            <x-icon name="chevron-right" class="w-4 h-4 text-muted-foreground transition-transform duration-150 group-open:rotate-90 shrink-0" />
+                                            <span>Repetitive Answers ({{ count($straightLineCategories) }} {{ \Illuminate\Support\Str::plural('section', count($straightLineCategories)) }})</span>
+                                        </summary>
+                                        <div class="pb-3 pl-6 divide-y divide-border/60">
+                                            @foreach($straightLineCategories as $catName => $catMetric)
+                                                <div class="py-2 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                                                    <div class="min-w-0">
+                                                        <div class="font-semibold text-foreground">{{ \App\Support\InstrumentLabel::for($catName) }}</div>
+                                                        <div class="text-muted-foreground mt-0.5">
+                                                            "{{ $catMetric['repeated_value'] ?? 'N/A' }}" on {{ $catMetric['max_frequency'] ?? 0 }}/{{ $catMetric['total_items'] ?? 0 }} items ({{ number_format($catMetric['percentage'] ?? 0, 1) }}%)
+                                                        </div>
+                                                    </div>
+                                                    <button type="button"
+                                                            @click="activeMainTab = 'responses'; $dispatch('select-response-section', @js($catName)); $nextTick(() => document.getElementById('student-responses')?.scrollIntoView({ behavior: 'smooth' }))"
+                                                            class="text-xs sm:text-sm font-semibold text-primary hover:underline shrink-0 cursor-pointer inline-flex items-center gap-1">
+                                                        <span>View answers</span>
+                                                        <x-icon name="arrow-right" class="w-3.5 h-3.5" />
+                                                    </button>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </details>
+                                @endif
+
+                                @if(!empty($contradictionPairs))
+                                    <details class="group">
+                                        <summary class="list-none py-3 text-xs sm:text-sm font-semibold text-foreground cursor-pointer flex items-center gap-2 hover:text-primary transition-colors">
+                                            <x-icon name="chevron-right" class="w-4 h-4 text-muted-foreground transition-transform duration-150 group-open:rotate-90 shrink-0" />
+                                            <span>Possible Inconsistent Answers ({{ count($contradictionPairs) }} {{ \Illuminate\Support\Str::plural('pair', count($contradictionPairs)) }})</span>
+                                        </summary>
+                                        <div class="pb-3 pl-6 space-y-2.5">
+                                            @foreach($contradictionPairs as $pair)
+                                                <div class="py-2.5 border-b border-border/60 last:border-b-0 text-xs sm:text-sm space-y-2">
+                                                    <div class="flex items-center justify-between gap-2">
+                                                        <span class="font-semibold text-foreground">{{ \App\Support\InstrumentLabel::for($pair['category'] ?? null) }} &bull; Q{{ $pair['item_a']['item_number'] ?? 'A' }} &amp; Q{{ $pair['item_b']['item_number'] ?? 'B' }}</span>
+                                                        @if(!empty($pair['category']))
+                                                            <button type="button"
+                                                                    @click="activeMainTab = 'responses'; $dispatch('select-response-section', @js($pair['category'])); $nextTick(() => document.getElementById('student-responses')?.scrollIntoView({ behavior: 'smooth' }))"
+                                                                    class="text-primary hover:underline font-semibold shrink-0 cursor-pointer inline-flex items-center gap-1">
+                                                                <span>Inspect</span>
+                                                                <x-icon name="arrow-right" class="w-3.5 h-3.5" />
+                                                            </button>
+                                                        @endif
+                                                    </div>
+                                                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                                        <div class="p-2.5 bg-surface-subtle/50 rounded-token-sm border border-border/70">
+                                                            <div class="flex justify-between font-bold text-foreground mb-0.5">
+                                                                <span>Q{{ $pair['item_a']['item_number'] }}</span>
+                                                                <span class="text-primary">{{ $pair['item_a']['response'] }}</span>
+                                                            </div>
+                                                            <p class="text-muted-foreground leading-snug">"{{ $pair['item_a']['prompt'] }}"</p>
+                                                        </div>
+                                                        <div class="p-2.5 bg-surface-subtle/50 rounded-token-sm border border-border/70">
+                                                            <div class="flex justify-between font-bold text-foreground mb-0.5">
+                                                                <span>Q{{ $pair['item_b']['item_number'] }}</span>
+                                                                <span class="text-primary">{{ $pair['item_b']['response'] }}</span>
+                                                            </div>
+                                                            <p class="text-muted-foreground leading-snug">"{{ $pair['item_b']['prompt'] }}"</p>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            @endforeach
+                                        </div>
+                                    </details>
+                                @endif
+                            </div>
+                        @else
+                            <div class="p-3.5 bg-success-subtle rounded-token-md border border-success-border flex items-start gap-3 text-success-foreground">
+                                <x-icon name="check-circle" class="w-5 h-5 shrink-0 mt-0.5" />
+                                <div class="text-xs sm:text-sm leading-relaxed">
+                                    <div class="font-bold">No Response Quality Concerns Detected</div>
+                                    <p class="mt-0.5">All submitted sections passed automated pacing, diversity, and consistency checks.</p>
+                                </div>
+                            </div>
+                        @endif
+
+                        <!-- Optional System Admin Maintenance Disclosure -->
+                        @if(auth()->user()->isAdmin())
+                            <details class="pt-3 border-t border-border text-xs sm:text-sm text-muted-foreground">
+                                <summary class="cursor-pointer font-medium hover:text-foreground select-none inline-flex items-center gap-1.5">
+                                    <x-icon name="information-circle" class="w-4 h-4 shrink-0" />
+                                    <span>Updated Flag Settings thresholds?</span>
+                                </summary>
+                                <div class="mt-2.5 p-3 rounded-token-md bg-surface-subtle/60 border border-border flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                                    <p class="leading-relaxed">
+                                        Recalculates automated quality flags for this submission using your latest Flag Settings thresholds without altering the student's answers.
+                                    </p>
+                                    <form method="POST" action="{{ route('staff.inventory.reassess', $submission) }}" class="shrink-0"
+                                          data-confirm="save"
+                                          data-confirm-title="Re-run Quality Check"
+                                          data-confirm-message="Recalculate response quality flags using your current Flag Settings thresholds?">
+                                        @csrf
+                                        <button type="submit" class="btn-secondary text-xs min-h-[38px] px-3 py-1.5 whitespace-nowrap">
+                                            Re-run quality check
+                                        </button>
+                                    </form>
+                                </div>
+                            </details>
+                        @endif
                     </div>
                 </div>
 
-                <div class="p-6">
-                    @foreach($responsesByCategory as $catName => $catResponses)
-                        <div x-show="expandedCategory === '{{ $catName }}'" style="display: none;" class="space-y-3">
-                            <div class="overflow-x-auto">
-                                <table class="min-w-full divide-y divide-border text-sm">
-                                    <thead class="bg-muted/40">
-                                        <tr>
-                                            <th class="px-4 py-2.5 text-left text-xs font-semibold text-foreground/60 uppercase w-16">Item #</th>
-                                            <th class="px-4 py-2.5 text-left text-xs font-semibold text-foreground/60 uppercase">Question Prompt</th>
-                                            <th class="px-4 py-2.5 text-left text-xs font-semibold text-foreground/60 uppercase w-56">Student's Answer</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody class="divide-y divide-border bg-white">
-                                        @foreach($catResponses as $r)
-                                            <tr class="hover:bg-muted/20 transition-colors">
-                                                <td class="px-4 py-3 font-semibold text-foreground/70">
-                                                    Q{{ $r->item_number }}
-                                                </td>
-                                                <td class="px-4 py-3 text-foreground/90 leading-snug">
-                                                    {{ $r->questionItem?->prompt ?? 'Question prompt not found' }}
-                                                </td>
-                                                <td class="px-4 py-3 whitespace-nowrap">
-                                                    <span class="inline-flex items-center px-3 py-1 rounded-lg text-xs font-bold bg-muted text-foreground border border-border">
-                                                        {{ $r->response_value }}
-                                                    </span>
-                                                </td>
-                                            </tr>
-                                        @endforeach
-                                    </tbody>
-                                </table>
-                            </div>
+                <!-- RIGHT COLUMN (xl:col-span-7): GROUPED ASSESSMENT SCORES -->
+                <div class="xl:col-span-7">
+                    @include('staff.partials._assessment_scores_summary', [
+                        'scores' => $sortedScores,
+                        'inventoryConfig' => $inventoryConfig,
+                        'title' => 'Assessment Scores & Interpretations',
+                    ])
+                </div>
+            </div>
+        </div>
+
+        <!-- PANEL 2: ORIGINAL STUDENT RESPONSES (Zero-Scroll Paged Split-Pane Viewer) -->
+        <div role="tabpanel"
+             aria-labelledby="tab-responses"
+             id="student-responses"
+             @if($initialMainTab !== 'responses') hidden="until-found" @endif
+             :hidden="activeMainTab !== 'responses' ? 'until-found' : false"
+             @beforematch="selectMainTab('responses')">
+            <div class="scroll-mt-4">
+                @include('staff.partials._questionnaire_responses_viewer', [
+                    'submission' => $submission,
+                    'responsesByCategory' => $responsesByCategory,
+                    'inventoryConfig' => $inventoryConfig,
+                    'flaggedCategoriesSet' => $flaggedCategoriesSet,
+                    'initialSection' => $initialSection,
+                    'headingTitle' => 'Original Student Responses',
+                    'headingSubtitle' => 'Direct, unmodified answers submitted by the student for manual verification and counseling inspection.',
+                    'viewerId' => 'verification-responses',
+                    'compactHeader' => true,
+                ])
+            </div>
+        </div>
+
+        <!-- PANEL 3: STUDENT INFORMATION SHEET -->
+        @if($studentInfoSheet)
+            @php
+                $sisData = is_array($studentInfoSheet->data) ? $studentInfoSheet->data : [];
+                $sisSections = [
+                    'Personal & Academic Details' => [
+                        'Full Name' => $sisData['full_name'] ?? null,
+                        'Nickname' => $sisData['nickname'] ?? null,
+                        'Civil Status' => $sisData['civil_status'] ?? null,
+                        'Religion' => $sisData['religion'] ?? null,
+                        'Type of Student' => $sisData['type_of_student'] ?? null,
+                        'School Year Admitted' => $sisData['school_year_admitted'] ?? null,
+                        'Working Student' => isset($sisData['is_working_student']) ? $sisData['is_working_student'] . (!empty($sisData['employment_status']) && $sisData['employment_status'] !== 'N/A' ? ' (' . $sisData['employment_status'] . ')' : '') : null,
+                    ],
+                    'Educational & Health Background' => [
+                        'Elementary School' => ($sisData['elementary_school'] ?? null) ? ($sisData['elementary_school'] . ' (' . ($sisData['elementary_year_graduated'] ?? '—') . ')') : null,
+                        'Secondary School' => ($sisData['secondary_school'] ?? null) ? ($sisData['secondary_school'] . ' (' . ($sisData['secondary_year_graduated'] ?? '—') . ')') : null,
+                        'Course Choice' => $sisData['course_choice'] ?? null,
+                        'Special Category' => $sisData['special_status'] ?? null,
+                        'Hospitalized Before' => $sisData['hospitalized_before'] ?? null,
+                        'Family Medical History' => is_array($sisData['family_medical_conditions'] ?? null) ? implode(', ', $sisData['family_medical_conditions']) : null,
+                        'Psych Consultation Before' => $sisData['psych_consultation_before'] ?? null,
+                    ],
+                    'Residence & Family Background' => [
+                        'Nature of Residence' => ($sisData['residence_nature'] ?? null) ? ($sisData['residence_nature'] . ' (' . ($sisData['residence_ownership'] ?? '—') . ')') : null,
+                        'Family Setup' => $sisData['family_setup'] ?? null,
+                        'Father' => ($sisData['father_name'] ?? null) ? ($sisData['father_name'] . ' • ' . ($sisData['father_occupation'] ?? '—')) : null,
+                        'Mother' => ($sisData['mother_name'] ?? null) ? ($sisData['mother_name'] . ' • ' . ($sisData['mother_occupation'] ?? '—')) : null,
+                        'Emergency Contact' => ($sisData['emergency_contact_name'] ?? null) ? ($sisData['emergency_contact_name'] . ' (' . ($sisData['emergency_relationship'] ?? '—') . ') • ' . ($sisData['emergency_contact_number'] ?? '')) : null,
+                        'Family Monthly Income' => $sisData['family_monthly_income'] ?? null,
+                    ],
+                    'Interests & Guidance Concerns' => [
+                        'Interests & Skills' => $sisData['interests_hobbies_skills'] ?? null,
+                        'Strengths' => $sisData['strengths_traits'] ?? null,
+                        'Personal Goals' => $sisData['personal_goals'] ?? null,
+                        'Guidance Concerns' => is_array($sisData['guidance_concerns'] ?? null) && !empty($sisData['guidance_concerns']) ? implode(', ', $sisData['guidance_concerns']) : 'None specified',
+                        'Concerns Note' => $sisData['guidance_concerns_explanation'] ?? null,
+                    ],
+                ];
+            @endphp
+            <div role="tabpanel"
+                 aria-labelledby="tab-sis"
+                 @if($initialMainTab !== 'sis') hidden="until-found" @endif
+                 :hidden="activeMainTab !== 'sis' ? 'until-found' : false"
+                 @beforematch="selectMainTab('sis')">
+                <div class="grid grid-cols-1 md:grid-cols-2 2xl:grid-cols-4 gap-4">
+                    @foreach($sisSections as $groupTitle => $fields)
+                        <div class="bg-surface rounded-token-lg border border-border p-4 sm:p-5 shadow-2xs space-y-3">
+                            <h3 class="font-heading font-bold text-base text-foreground pb-2 border-b border-border">{{ $groupTitle }}</h3>
+                            <dl class="space-y-2 text-xs sm:text-sm">
+                                @foreach($fields as $fieldLabel => $fieldVal)
+                                    <div class="flex flex-col sm:flex-row sm:justify-between gap-0.5 sm:gap-3 py-1 border-b border-border/50 last:border-b-0">
+                                        <dt class="font-medium text-muted-foreground shrink-0">{{ $fieldLabel }}</dt>
+                                        <dd class="font-semibold text-foreground sm:text-right break-words">{{ filled($fieldVal) ? $fieldVal : 'N/A' }}</dd>
+                                    </div>
+                                @endforeach
+                            </dl>
                         </div>
                     @endforeach
                 </div>
             </div>
+        @endif
 
-            <!-- COMPUTED SCORES -->
-            @if($submission->scores->isEmpty())
-                <div class="bg-secondary/10 border-l-4 border-secondary p-4 rounded-xl text-secondary">
-                    No computed scores found for this submission. It may still be in progress.
-                </div>
-            @else
-                <div x-data="{ activeTab: '{{ $scoresByCategory->keys()->first() }}' }">
-                    <!-- Tab Navigation -->
-                    <div class="border-b border-border mb-6">
-                        <nav class="-mb-px flex space-x-6 overflow-x-auto" aria-label="Tabs">
-                            @foreach($scoresByCategory as $category => $scores)
-                                <button 
-                                    @click="activeTab = '{{ $category }}'"
-                                    :class="activeTab === '{{ $category }}' ? 'border-primary text-primary font-bold' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border font-medium'"
-                                    class="whitespace-nowrap py-4 px-1 border-b-2 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 transition-colors duration-150"
-                                    :aria-selected="activeTab === '{{ $category }}'"
-                                    role="tab"
-                                >
-                                    {{ \App\Support\InstrumentLabel::for($category) }}
-                                </button>
-                            @endforeach
-                        </nav>
-                    </div>
-
-                    <!-- Tab Panels -->
-                    <div>
-                        @foreach($scoresByCategory as $category => $scores)
-                            <div 
-                                x-show="activeTab === '{{ $category }}'"
-                                x-transition:enter="transition ease-out duration-200"
-                                x-transition:enter-start="opacity-0 translate-y-1"
-                                x-transition:enter-end="opacity-100 translate-y-0"
-                                style="display: none;"
-                                role="tabpanel"
-                            >
-                                <div class="bg-white overflow-hidden shadow-sm sm:rounded-3xl border border-border">
-                                    <div class="px-6 py-4 border-b border-border bg-muted/30 flex justify-between items-center">
-                                        <h4 class="text-lg font-bold text-foreground">{{ \App\Support\InstrumentLabel::for($category) }}</h4>
-                                        @if(strtolower($category) === 'dass21')
-                                            <span class="text-xs text-accent bg-accent/10 px-3 py-1 rounded-full font-semibold border border-accent/20">Severity Labels Apply</span>
-                                        @endif
-                                    </div>
-                                    
-                                    <div class="p-6">
-                                        <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
-                                            @foreach($scores as $score)
-                                                <div class="p-5 border border-border rounded-2xl bg-muted/20 shadow-sm">
-                                                    <div class="text-sm text-foreground/60 uppercase tracking-wide font-medium mb-1">
-                                                        {{ $score->subscale_name ?? 'Overall Total' }}
-                                                    </div>
-                                                    <div class="text-3xl font-light text-primary">
-                                                        @if(strtolower($category) === 'learning_style')
-                                                            {{ $score->raw_score }}
-                                                        @elseif(strtolower($category) === 'dass21')
-                                                            {{ $score->scaled_score }} <span class="text-sm text-foreground/40 ml-1">/ 42</span>
-                                                        @else
-                                                            {{ $score->raw_score }}
-                                                        @endif
-                                                    </div>
-                                                    @if($score->severity_label)
-                                                        <div class="mt-3">
-                                                            @php
-                                                                if ($score->severity_color) {
-                                                                    $colorClass = match(strtolower($score->severity_color)) {
-                                                                        'green' => 'bg-green-100 text-green-800 border-green-200',
-                                                                        'yellow' => 'bg-yellow-100 text-yellow-800 border-yellow-200',
-                                                                        'orange' => 'bg-orange-100 text-orange-800 border-orange-200',
-                                                                        'red' => 'bg-red-100 text-red-800 border-red-200',
-                                                                        'purple' => 'bg-purple-100 text-purple-800 border-purple-200',
-                                                                        'blue' => 'bg-blue-100 text-blue-800 border-blue-200',
-                                                                        default => 'bg-gray-100 text-gray-800 border-gray-200'
-                                                                    };
-                                                                } else {
-                                                                    $colorClass = match(strtolower($score->severity_label)) {
-                                                                        'normal' => 'bg-primary/10 text-primary border-primary/20',
-                                                                        'mild' => 'bg-secondary/10 text-secondary border-secondary/20',
-                                                                        'moderate' => 'bg-accent/10 text-accent border-accent/20',
-                                                                        'severe', 'extremely severe' => 'bg-destructive/10 text-destructive border-destructive/20',
-                                                                        default => 'bg-muted text-foreground/80 border-border'
-                                                                    };
-                                                                }
-                                                            @endphp
-                                                            <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full border {{ $colorClass }}">
-                                                                {{ $score->severity_label }}
-                                                            </span>
-                                                        </div>
-                                                    @endif
-                                                    
-                                                    @if(strtolower($category) === 'dass21')
-                                                        <div class="mt-3 text-xs font-medium text-foreground/50 bg-white inline-block px-2 py-1 rounded shadow-sm border border-border">Raw Sum: {{ $score->raw_score }} (x2 applied)</div>
-                                                    @endif
-                                                </div>
-                                            @endforeach
-                                        </div>
-                                        
-                                        @if(strtolower($category) === 'dass21')
-                                            <div class="mt-6 text-sm italic text-foreground/60 bg-muted/50 p-4 rounded-xl border border-border">
-                                                Note: These severity labels reflect symptom severity, not a clinical diagnosis.
-                                            </div>
-                                        @endif
-                                    </div>
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                </div>
-            @endif
-
-        </div>
     </div>
 </x-staff-layout>

@@ -19,13 +19,13 @@
         <!-- Fonts -->
         <link rel="preconnect" href="https://fonts.googleapis.com">
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-        <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@300;400;500;600;700&family=Varela+Round&display=swap" rel="stylesheet">
+        <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
 
         <!-- Scripts -->
         @vite(['resources/css/app.css', 'resources/js/app.js'])
         @stack('styles')
     </head>
-    <body class="font-sans text-foreground bg-[#f4f7f4] antialiased selection:bg-primary/20">
+    <body class="font-sans text-foreground bg-background antialiased selection:bg-primary/20">
         @php
             $studentNavItems = [
                 [
@@ -54,12 +54,14 @@
             mobile-title="CCT Student Portal"
             role-label="Student"
             :profile-href="route('profile.edit')"
+            :fit-viewport="$fitViewport ?? false"
         >
             <x-slot name="navigation">
                 @foreach($studentNavItems as $item)
                     <a href="{{ route($item['route']) }}" 
-                       class="flex items-center gap-3 px-3 py-2.5 rounded-xl transition-all duration-200 {{ $item['isActive'] ? 'bg-primary/10 text-primary border border-primary/20 shadow-sm font-semibold' : 'text-foreground/70 hover:bg-muted hover:text-foreground font-medium border border-transparent' }}">
-                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" style="width: 20px; height: 20px; flex-shrink: 0;" class="{{ $item['isActive'] ? 'text-primary' : 'text-foreground/50' }}">
+                       @if($item['isActive']) aria-current="page" @endif
+                       class="min-h-[44px] flex items-center gap-3 px-3 py-2.5 rounded-token-md transition-colors duration-150 cursor-pointer {{ $item['isActive'] ? 'bg-primary-subtle text-primary border border-primary/20 shadow-2xs font-semibold' : 'text-muted-foreground hover:bg-muted hover:text-foreground font-medium border border-transparent' }}">
+                        <svg aria-hidden="true" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 shrink-0 {{ $item['isActive'] ? 'text-primary' : 'text-muted-foreground' }}">
                           <path stroke-linecap="round" stroke-linejoin="round" d="{{ $item['icon'] }}" />
                         </svg>
                         {{ $item['label'] }}
@@ -78,7 +80,9 @@
         
         <!-- UI Enhancements -->
         <x-toast />
-        <x-scroll-to-top />
+        @if(!($fitViewport ?? false))
+            <x-scroll-to-top />
+        @endif
         <x-logout-popup />
         <x-confirm-action-modal />
 

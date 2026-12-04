@@ -7,7 +7,7 @@
             </svg>
         </div>
         <h2 class="font-heading text-2xl font-bold text-primary tracking-tight">Verify Your Email</h2>
-        <p class="text-sm text-[#1F1A1A]/75 mt-2 leading-relaxed">
+        <p class="text-sm text-foreground/75 mt-2 leading-relaxed">
             {{ __('Thanks for signing up! Before getting started, could you verify your email address by clicking on the link we just emailed to you? If you didn\'t receive the email, we will gladly send you another.') }}
         </p>
     </div>
@@ -22,26 +22,26 @@
     @endif
 
     @if (session('status') == 'verification-link-sent')
-        <div class="mb-5 p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-sm text-emerald-800 flex items-start gap-3">
-            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 flex-shrink-0 mt-0.5 text-emerald-600">
+        <div class="mb-5 p-3.5 rounded-xl bg-success-subtle border border-success-border text-sm text-success-foreground flex items-start gap-3">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="w-5 h-5 flex-shrink-0 mt-0.5 text-success">
                 <path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
             </svg>
             <p>{{ __('A new verification link has been sent to the email address you provided during registration.') }}</p>
         </div>
     @endif
 
-    <div class="mt-6 flex flex-col gap-3 pt-4 border-t border-[#E8E1D5]/70">
+    <div class="mt-6 flex flex-col gap-3 pt-4 border-t border-border/70">
         <form method="POST" action="{{ route('verification.send') }}" class="w-full">
             @csrf
 
-            <button type="submit" class="btn-primary w-full flex items-center justify-center min-h-[48px] text-base font-semibold shadow-md active:scale-[0.99] transition-all">
+            <button type="submit" class="btn-primary w-full flex items-center justify-center min-h-[48px] text-base font-semibold shadow-md  transition-all">
                 {{ __('Resend Verification Email') }}
             </button>
         </form>
 
         <form method="POST" action="{{ route('logout') }}" class="w-full">
             @csrf
-            <button type="submit" class="w-full flex items-center justify-center min-h-[44px] text-sm text-[#1F1A1A]/70 hover:text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 rounded-xl py-2">
+            <button type="submit" class="w-full flex items-center justify-center min-h-[44px] text-sm text-foreground/70 hover:text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-primary/20 rounded-xl py-2">
                 {{ __('Log Out') }}
             </button>
         </form>

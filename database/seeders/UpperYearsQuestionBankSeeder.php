@@ -46,34 +46,49 @@ class UpperYearsQuestionBankSeeder extends Seeder
                     $displayOrder = 1;
 
                     foreach ($config as $categoryKey => $data) {
+                        $orderForYear = $displayOrder++;
                         $category = QuestionCategory::firstOrCreate(
                             [
                                 'academic_year_id' => $academicYear->id,
-                                'year_level' => $yearLevel,
                                 'name' => $categoryKey,
                             ],
                             [
+                                'year_level' => $yearLevel,
                                 'display_name' => \App\Support\InstrumentCatalog::get($categoryKey),
-                                'display_order' => $displayOrder++,
+                                'display_order' => $orderForYear,
                                 'instructions' => $data['instructions'] ?? '',
                                 'scale_type' => $data['scale_type'] ?? 'multiple_choice_unscored',
                                 'scale_min' => $data['scale_min'] ?? null,
                                 'scale_max' => $data['scale_max'] ?? null,
                                 'scale_labels' => $data['scale_labels'] ?? null,
                                 'default_options' => $data['default_options'] ?? null,
+                                'allow_multiple' => (bool) ($data['allow_multiple'] ?? false),
                                 'is_locked' => false,
+                            ]
+                        );
+
+                        \App\Models\CategoryYearLevel::updateOrCreate(
+                            [
+                                'question_category_id' => $category->id,
+                                'year_level' => $yearLevel,
+                            ],
+                            [
+                                'academic_year_id' => $academicYear->id,
+                                'display_order' => $orderForYear,
                             ]
                         );
 
                         // Ensure category attributes match current specification
                         $category->update([
                             'display_name' => $category->display_name ?: \App\Support\InstrumentCatalog::get($categoryKey),
+                            'display_order' => $orderForYear,
                             'instructions' => $data['instructions'] ?? '',
                             'scale_type' => $data['scale_type'] ?? 'multiple_choice_unscored',
                             'scale_min' => $data['scale_min'] ?? null,
                             'scale_max' => $data['scale_max'] ?? null,
                             'scale_labels' => $data['scale_labels'] ?? null,
                             'default_options' => $data['default_options'] ?? null,
+                            'allow_multiple' => (bool) ($data['allow_multiple'] ?? false),
                         ]);
 
                         // Seed subcategories
@@ -98,9 +113,17 @@ class UpperYearsQuestionBankSeeder extends Seeder
                             }
                         }
 
-                        // Seed items
+                        // Seed items (preventing normalized intra-category duplicates)
+                        $seenNormalizedPrompts = [];
+                        $seqNumber = 1;
                         foreach ($data['items'] as $itemData) {
-                            $itemNumber = (int) $itemData['item_number'];
+                            $promptText = (string) ($itemData['prompt'] ?? '');
+                            $norm = \App\Support\QuestionTextNormalizer::normalize($promptText);
+                            if ($norm !== '' && isset($seenNormalizedPrompts[$norm])) {
+                                continue;
+                            }
+                            $seenNormalizedPrompts[$norm] = true;
+                            $itemNumber = $seqNumber++;
                             $subscaleTag = $itemData['subscale_tag'] ?? null;
                             $subcatId = null;
 
@@ -117,6 +140,8 @@ class UpperYearsQuestionBankSeeder extends Seeder
                                     'question_subcategory_id' => $subcatId,
                                     'prompt' => $itemData['prompt'],
                                     'options' => $itemData['options'] ?? null,
+                                    'allow_multiple' => array_key_exists('allow_multiple', $itemData) ? (bool) $itemData['allow_multiple'] : null,
+                                    'is_required' => array_key_exists('is_required', $itemData) ? (bool) $itemData['is_required'] : true,
                                     'subscale_tag' => $subscaleTag,
                                 ]
                             );

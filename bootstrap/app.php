@@ -19,6 +19,7 @@ return Application::configure(basePath: dirname(__DIR__))
                 | \Illuminate\Http\Request::HEADER_X_FORWARDED_PROTO
         );
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
+        $middleware->appendToGroup('web', \App\Http\Middleware\PreventBackHistory::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureAccountIsActive::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\EnforceSessionInactivity::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureSectionConfirmed::class);

@@ -12,7 +12,7 @@ class InterpretationRangeSeeder extends Seeder
      */
     public function run(): void
     {
-        $dassCategories = \App\Models\QuestionCategory::where('name', 'DASS21')->get();
+        $dassCategories = \App\Models\QuestionCategory::whereIn('name', ['dass21', 'DASS21'])->get();
 
         if ($dassCategories->isEmpty()) {
             return;

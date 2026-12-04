@@ -451,7 +451,7 @@ class PerDepartmentCounselorTest extends TestCase
 
         // Clear cache bumps version atomically, invalidating all variants
         DashboardStatsService::clearCache();
-        $newVersion = Cache::get('dashboard_stats_version');
+        $newVersion = Cache::get('dashboard_stats_version', 'v1');
         $this->assertNotEquals($version, $newVersion);
         $this->assertFalse(Cache::has("dashboard_stats_{$newVersion}_{$this->academicYear->label}_dept_{$this->deptA->id}"));
         $this->assertFalse(Cache::has("dashboard_stats_{$newVersion}_{$this->academicYear->label}_dept_{$this->deptB->id}"));

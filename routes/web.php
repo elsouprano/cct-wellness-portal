@@ -101,6 +101,7 @@ Route::middleware(['auth', 'verified', 'counselor_or_admin'])->group(function ()
     // Flagged Responses Dedicated Page
     Route::get('/flagged-responses', [FlaggedResponseController::class, 'index'])->name('staff.flags.index');
     Route::patch('/flagged-responses/{flag}/review', [FlaggedResponseController::class, 'toggleReview'])->name('staff.flags.review');
+    Route::patch('/flagged-responses/submissions/{submission}/review', [FlaggedResponseController::class, 'reviewSubmission'])->name('staff.flags.review-submission');
 
     // Student Directory
     Route::get('/manage/students', [StudentController::class, 'index'])->name('staff.students.index');
@@ -109,6 +110,10 @@ Route::middleware(['auth', 'verified', 'counselor_or_admin'])->group(function ()
     // Analytics Dashboard
     Route::get('/manage/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/manage/analytics/export', [AnalyticsController::class, 'export'])->name('analytics.export');
+
+    // Counselor Self-Scoped Activity Timeline ("My activity")
+    Route::get('/manage/my-activity', [ActivityLogController::class, 'myActivity'])->name('my-activity.index');
+    Route::get('/manage/my-activity/{activityLog}', [ActivityLogController::class, 'showMyActivity'])->name('my-activity.show');
 
     // Year Level Management
     Route::get('/manage/year-levels', [YearLevelController::class, 'index'])->name('year-levels.index');

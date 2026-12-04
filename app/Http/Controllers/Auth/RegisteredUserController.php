@@ -42,7 +42,8 @@ class RegisteredUserController extends Controller
             'first_name' => ['required', 'string', 'max:255'],
             'middle_initial' => ['nullable', 'string', 'max:255'],
             'last_name' => ['required', 'string', 'max:255'],
-            'birthdate' => ['required', 'date', 'before:today'],
+            'birthdate' => ['required', 'date', 'before:today', 'after:-100 years'],
+            'gender' => ['required', 'string', Rule::in(User::GENDERS)],
             'program_id' => [
                 'required',
                 'integer',
@@ -78,6 +79,7 @@ class RegisteredUserController extends Controller
                 'middle_initial' => $request->middle_initial,
                 'last_name' => $request->last_name,
                 'birthdate' => $request->birthdate,
+                'gender' => $request->gender,
                 'program_id' => $request->program_id,
                 'program' => $program ? $program->code : '',
                 'section' => $request->section,

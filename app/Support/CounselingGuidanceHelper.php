@@ -1,0 +1,189 @@
+<?php
+
+namespace App\Support;
+
+use App\Models\InventorySubmission;
+
+class CounselingGuidanceHelper
+{
+    /**
+     * Summarize scoring results, screening responses, and quality flags into
+     * actionable, non-diagnostic counseling guidance for guidance staff.
+     *
+     * @return array{
+     *     priority: string,
+     *     badge_label: string,
+     *     badge_variant: string,
+     *     headline: string,
+     *     summary: string,
+     *     actions: array<int, string>,
+     *     top_learning_style: ?string
+     * }
+     */
+    public static function summarize(InventorySubmission $submission): array
+    {
+        $submission->loadMissing(['scores', 'responses', 'flags', 'qualityAssessment']);
+
+        $scores = $submission->scores ?? collect();
+        $responses = $submission->responses ?? collect();
+        $flags = $submission->flags ?? collect();
+        $qa = $submission->qualityAssessment;
+
+        $isForReview = ($submission->quality_classification === 'FOR REVIEW')
+            || ($qa?->classification === 'FOR REVIEW')
+            || $flags->isNotEmpty();
+
+        $dassScores = $scores->filter(function ($score) {
+            $slug = strtolower(trim((string) $score->category_name));
+
+            return in_array($slug, ['dass21', 'dass_21', 'dass-21'], true) && ! empty($score->subscale_name);
+        });
+
+        $severeSubscales = [];
+        $moderateSubscales = [];
+        $mildSubscales = [];
+
+        foreach ($dassScores as $score) {
+            $label = strtolower(trim((string) ($score->severity_label ?? $score->interpretation_label ?? 'normal')));
+            $subscale = ucwords(str_replace('_', ' ', (string) $score->subscale_name));
+
+            if (str_contains($label, 'severe')) {
+                $severeSubscales[] = $subscale . ' (' . ($score->severity_label ?? 'Severe') . ')';
+            } elseif (str_contains($label, 'moderate')) {
+                $moderateSubscales[] = $subscale;
+            } elseif (str_contains($label, 'mild')) {
+                $mildSubscales[] = $subscale;
+            }
+        }
+
+        $otherSevereCount = 0;
+        $otherModerateCount = 0;
+        foreach ($scores as $score) {
+            $slug = strtolower(trim((string) $score->category_name));
+            if (in_array($slug, ['dass21', 'dass_21', 'dass-21', 'learning_style'], true)) {
+                continue;
+            }
+            $label = strtolower(trim((string) ($score->severity_label ?? $score->interpretation_label ?? '')));
+            if (str_contains($label, 'severe') || str_contains($label, 'high')) {
+                $otherSevereCount++;
+            } elseif (str_contains($label, 'moderate')) {
+                $otherModerateCount++;
+            }
+        }
+
+        $headsssYesCount = $responses->filter(function ($response) {
+            return strtolower(trim((string) $response->category)) === 'rapid_headsss'
+                && strcasecmp(trim((string) $response->response_value), 'Oo') === 0;
+        })->count();
+
+        $topLearningScore = $scores->filter(function ($score) {
+            return strtolower(trim((string) $score->category_name)) === 'learning_style' && ! empty($score->subscale_name);
+        })->sortByDesc('raw_score')->first();
+
+        $topLearningStyle = $topLearningScore
+            ? ucwords(str_replace('_', ' ', (string) $topLearningScore->subscale_name))
+            : null;
+
+        if (! empty($severeSubscales) || $otherSevereCount > 0 || $headsssYesCount >= 2) {
+            $priority = 'priority';
+            $badgeLabel = 'Priority Counseling Follow-up';
+            $badgeVariant = 'danger';
+        } elseif (! empty($moderateSubscales) || ! empty($mildSubscales) || $otherModerateCount > 0 || $headsssYesCount === 1 || $isForReview) {
+            $priority = 'check_in';
+            $badgeLabel = 'Recommended Check-in';
+            $badgeVariant = 'warning';
+        } else {
+            $priority = 'routine';
+            $badgeLabel = 'Routine Monitoring';
+            $badgeVariant = 'success';
+        }
+
+        $hasSpeedFlag = $flags->contains('flag_type', 'speed') || ($qa?->speed_status === 'flagged');
+        $hasStraightLineFlag = $flags->contains('flag_type', 'straight_line') || ($qa?->straight_line_status === 'flagged');
+        $hasContradictionFlag = $flags->contains('flag_type', 'contradiction') || ($qa?->contradiction_status === 'flagged');
+
+        $actions = [];
+        if ($isForReview) {
+            if ($hasSpeedFlag) {
+                $actions[] = 'Verify responses briefly with the student—fast completion pace suggests items may have been skimmed before relying on scale scores.';
+            }
+            if ($hasStraightLineFlag) {
+                $actions[] = 'Confirm whether repeated identical ratings across flagged sections reflect genuine answers or survey fatigue.';
+            }
+            if ($hasContradictionFlag) {
+                $actions[] = 'Clarify inconsistent answers on paired items during a brief check-in conversation.';
+            }
+            if (! $hasSpeedFlag && ! $hasStraightLineFlag && ! $hasContradictionFlag) {
+                $actions[] = 'Review flagged response quality indicators with the student before interpreting scale scores.';
+            }
+        }
+
+        if (! empty($severeSubscales)) {
+            $actions[] = 'Schedule a priority individual counseling intake session to discuss elevated DASS-21 indicators (' . implode(', ', $severeSubscales) . ').';
+        } elseif (! empty($moderateSubscales)) {
+            $actions[] = 'Invite the student for a supportive wellness check-in focused on coping strategies for ' . implode(', ', $moderateSubscales) . '.';
+        } elseif (! empty($mildSubscales)) {
+            $actions[] = 'Monitor during routine guidance advising and share preventive stress-management or wellness resources (' . implode(', ', $mildSubscales) . ').';
+        }
+
+        if ($headsssYesCount > 0) {
+            $actions[] = "Follow up confidentially on the {$headsssYesCount} 'Oo' response(s) in the Rapid HEADSSS screening during counseling intake.";
+        }
+
+        if ($priority === 'routine') {
+            $actions[] = 'No immediate clinical or counseling intervention is indicated; retain this record for routine annual guidance monitoring.';
+            $actions[] = 'Offer standard developmental guidance services (career advising, study workshops, and walk-in support) as needed.';
+        }
+
+        if ($topLearningStyle && $topLearningScore) {
+            $actions[] = "Academic advising note: Student's strongest learning preference is {$topLearningStyle} (score: {$topLearningScore->raw_score}).";
+        }
+
+        if (! empty($severeSubscales) || $otherSevereCount > 0 || $headsssYesCount >= 2) {
+            $headline = 'Elevated distress or psychosocial indicators require timely counselor outreach.';
+            $summaryParts = [];
+            if (! empty($severeSubscales)) {
+                $summaryParts[] = 'DASS-21 elevated in ' . implode(', ', $severeSubscales);
+            }
+            if ($headsssYesCount >= 2) {
+                $summaryParts[] = "{$headsssYesCount} affirmative ('Oo') Rapid HEADSSS screening items";
+            }
+            if ($isForReview) {
+                $summaryParts[] = 'quality flags should also be verified directly with the student';
+            }
+            $summary = 'Key signals noted: ' . implode('; ', $summaryParts ?: ['elevated scale results']) . '.';
+        } elseif (! empty($moderateSubscales) || ! empty($mildSubscales) || $otherModerateCount > 0 || $headsssYesCount === 1) {
+            $headline = 'Mild-to-moderate wellness indicators warrant a supportive counselor check-in.';
+            $summaryParts = [];
+            if (! empty($moderateSubscales)) {
+                $summaryParts[] = 'moderate DASS-21 (' . implode(', ', $moderateSubscales) . ')';
+            }
+            if (! empty($mildSubscales)) {
+                $summaryParts[] = 'mild DASS-21 (' . implode(', ', $mildSubscales) . ')';
+            }
+            if ($headsssYesCount === 1) {
+                $summaryParts[] = "1 'Oo' response on Rapid HEADSSS";
+            }
+            if ($isForReview) {
+                $summaryParts[] = 'automated quality flags present';
+            }
+            $summary = 'Findings suggest a proactive wellness check-in (' . implode('; ', $summaryParts) . ').';
+        } elseif ($isForReview) {
+            $headline = 'Scale scores are within normal range, but response quality needs brief verification.';
+            $summary = 'Because automated quality checks flagged the completion pattern, confirm these answers during a brief student check-in before closing review.';
+        } else {
+            $headline = 'Responses and scale scores fall within routine non-urgent guidance thresholds.';
+            $summary = 'No urgent counseling risks or response-quality issues were detected across the submitted instruments.';
+        }
+
+        return [
+            'priority' => $priority,
+            'badge_label' => $badgeLabel,
+            'badge_variant' => $badgeVariant,
+            'headline' => $headline,
+            'summary' => $summary,
+            'actions' => $actions,
+            'top_learning_style' => $topLearningStyle,
+        ];
+    }
+}

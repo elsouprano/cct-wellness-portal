@@ -24,10 +24,10 @@ class PasswordController extends Controller
             'password' => Hash::make($validated['password']),
         ]);
 
-        if (in_array($request->user()->role, ['system_admin', 'guidance_counselor'], true)) {
+        if ($request->user()->isAdmin() || $request->user()->isCounselor()) {
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'auth.password_updated',
-                module: 'Authentication',
+                module: 'Settings',
                 description: "{$request->user()->first_name} {$request->user()->last_name} updated their account password.",
                 subject: $request->user(),
                 actor: $request->user(),

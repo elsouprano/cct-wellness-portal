@@ -41,9 +41,13 @@ class InstrumentLabel
             return '';
         }
 
-        // 1. Always honor an explicit instance display_name first without poisoning global code cache
+        // 1. Always honor an explicit descriptive display_name first without poisoning global code cache,
+        //    ignoring bare acronyms (e.g. 'CAQ') when a full catalog name exists.
         if ($category && !empty($category->display_name)) {
-            return trim($category->display_name);
+            $trimmedDisplay = trim((string) $category->display_name);
+            if ($trimmedDisplay !== '' && !(strcasecmp($trimmedDisplay, trim((string) $code)) === 0 && InstrumentCatalog::has($code))) {
+                return $trimmedDisplay;
+            }
         }
 
         $normalized = strtolower(trim($code));
@@ -71,6 +75,23 @@ class InstrumentLabel
         return static::$cache[$normalized] = static::humanize($code);
     }
 
+    /**
+     * Resolve a concise display label (e.g. acronym in parentheses) for tight UI chips.
+     */
+    public static function short(?string $code, ?QuestionCategory $category = null): string
+    {
+        $full = static::for($code, $category);
+        if ($full === '') {
+            return '';
+        }
+
+        if (preg_match('/\(([^()]{2,22})\)\s*$/', $full, $matches)) {
+            return trim($matches[1]);
+        }
+
+        return $full;
+    }
+
     protected static function lookupDbDisplayName(string $normalized): ?string
     {
         if (static::$dbDisplayNames === null) {
@@ -83,8 +104,12 @@ class InstrumentLabel
 
                 foreach ($rows as $row) {
                     $key = strtolower(trim((string) $row->name));
-                    if ($key !== '' && !isset(static::$dbDisplayNames[$key])) {
-                        static::$dbDisplayNames[$key] = trim((string) $row->display_name);
+                    $display = trim((string) $row->display_name);
+                    if ($key !== '' && $display !== '' && !isset(static::$dbDisplayNames[$key])) {
+                        if (strcasecmp($display, $key) === 0 && InstrumentCatalog::has($key)) {
+                            continue;
+                        }
+                        static::$dbDisplayNames[$key] = $display;
                     }
                 }
             } catch (\Throwable $e) {

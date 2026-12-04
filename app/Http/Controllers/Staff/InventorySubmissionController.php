@@ -204,19 +204,36 @@ class InventorySubmissionController extends Controller
         
         $academicYear = \App\Models\AcademicYear::where('label', $submission->academic_year)->first();
         $responseCategoryNames = $submission->responses->pluck('category')->unique()->filter()->values()->all();
+        $studentYearLevel = $submission->user?->year_level;
 
         $categories = collect();
         if ($academicYear && ! empty($responseCategoryNames)) {
-            $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs'])
-                ->where('academic_year_id', $academicYear->id)
-                ->whereIn('name', $responseCategoryNames)
-                ->orderBy('display_order')
-                ->get();
+            if ($studentYearLevel) {
+                $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                    ->forYearLevel($studentYearLevel, $academicYear->id)
+                    ->whereIn('name', $responseCategoryNames)
+                    ->orderBy('display_order')
+                    ->get();
+            }
+
+            $missingNames = array_values(array_diff($responseCategoryNames, $categories->pluck('name')->all()));
+            if (! empty($missingNames)) {
+                $fallbackCategories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                    ->where('academic_year_id', $academicYear->id)
+                    ->whereIn('name', $missingNames)
+                    ->orderBy('display_order')
+                    ->get()
+                    ->unique('name');
+
+                $categories = $categories->concat($fallbackCategories);
+            }
+
+            $categories = $categories->unique('name')->values();
         }
 
         if ($categories->isEmpty()) {
-            $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs'])
-                ->forYearLevel($submission->user?->year_level ?? '3rd', $academicYear?->id)
+            $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
+                ->forYearLevel($studentYearLevel ?? '3rd', $academicYear?->id)
                 ->orderBy('display_order');
 
             $categories = $academicYear
@@ -227,17 +244,58 @@ class InventorySubmissionController extends Controller
                 $categories = $categoriesQuery->get();
             }
         }
-            
+
+        if ($studentYearLevel) {
+            $categories = $categories->sortBy(function ($cat) use ($studentYearLevel) {
+                $assignment = $cat->yearLevelAssignments->firstWhere('year_level', $studentYearLevel);
+
+                return $assignment?->display_order ?? $cat->display_order;
+            })->values();
+        }
+
         foreach ($submission->responses as $response) {
             $cat = $categories->firstWhere('name', $response->category);
             if ($cat) {
                 $response->questionItem = $cat->questionItems->firstWhere('item_number', $response->item_number);
             }
         }
-        
+
+        $groupedResponses = $submission->responses->groupBy('category');
+        $responsesByCategory = collect();
+        foreach ($categories as $cat) {
+            if ($groupedResponses->has($cat->name)) {
+                $responsesByCategory->put($cat->name, $groupedResponses->get($cat->name)->sortBy('item_number')->values());
+            }
+        }
+        foreach ($groupedResponses as $catKey => $items) {
+            if (! $responsesByCategory->has($catKey)) {
+                $responsesByCategory->put($catKey, $items->sortBy('item_number')->values());
+            }
+        }
+
         $scoresByCategory = $submission->scores->groupBy('category_name');
-        $responsesByCategory = $submission->responses->groupBy('category');
         $inventoryConfig = $categories;
+
+        $sortedScores = $submission->scores->sortByDesc(function ($score) {
+            $label = strtolower($score->severity_label ?? $score->interpretation_label ?? '');
+            if (str_contains($label, 'severe') || str_contains($label, 'high')) {
+                return 3;
+            }
+            if (str_contains($label, 'moderate')) {
+                return 2;
+            }
+            if (str_contains($label, 'mild')) {
+                return 1;
+            }
+
+            return 0;
+        })->values();
+
+        $studentInfoSheet = \App\Models\StudentInformationSheet::where('user_id', $submission->user_id)
+            ->where('academic_year', $submission->academic_year)
+            ->first();
+
+        $counselingGuidance = \App\Support\CounselingGuidanceHelper::summarize($submission);
 
         $studentName = $submission->user
             ? trim("{$submission->user->first_name} {$submission->user->last_name}")
@@ -252,8 +310,17 @@ class InventorySubmissionController extends Controller
                 'academic_year' => $submission->academic_year,
             ],
         );
-        
-        return view('staff.inventory.show', compact('submission', 'scoresByCategory', 'responsesByCategory', 'categories', 'inventoryConfig'));
+
+        return view('staff.inventory.show', compact(
+            'submission',
+            'scoresByCategory',
+            'sortedScores',
+            'responsesByCategory',
+            'categories',
+            'inventoryConfig',
+            'studentInfoSheet',
+            'counselingGuidance'
+        ));
     }
 
     public function reassess(InventorySubmission $submission, ResponseQualityAssessmentService $qualityService)
@@ -294,21 +361,26 @@ class InventorySubmissionController extends Controller
         abort_if(! $submission->submitted_at, 404, 'Cannot export an unsubmitted draft.');
 
         $submission->load(['user.structuredProgram.department', 'scores', 'responses', 'qualityAssessment']);
-        
+
         $academicYear = \App\Models\AcademicYear::where('label', $submission->academic_year)->first();
-        $responseCategoryNames = $submission->responses->pluck('category')->unique()->filter()->values()->all();
+        $categoryNames = $submission->responses->pluck('category')
+            ->merge($submission->scores->pluck('category_name'))
+            ->unique()
+            ->filter()
+            ->values()
+            ->all();
 
         $categories = collect();
-        if ($academicYear && ! empty($responseCategoryNames)) {
-            $categories = \App\Models\QuestionCategory::with('questionItems')
+        if ($academicYear && ! empty($categoryNames)) {
+            $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])
                 ->where('academic_year_id', $academicYear->id)
-                ->whereIn('name', $responseCategoryNames)
+                ->whereIn('name', $categoryNames)
                 ->orderBy('display_order')
                 ->get();
         }
 
         if ($categories->isEmpty()) {
-            $categoriesQuery = \App\Models\QuestionCategory::with('questionItems')
+            $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])
                 ->forYearLevel($submission->user?->year_level ?? '3rd', $academicYear?->id)
                 ->orderBy('display_order');
 
@@ -316,15 +388,34 @@ class InventorySubmissionController extends Controller
                 ? (clone $categoriesQuery)->where('academic_year_id', $academicYear->id)->get()
                 : $categoriesQuery->get();
         }
-            
+
         foreach ($submission->responses as $response) {
             $cat = $categories->firstWhere('name', $response->category);
             if ($cat) {
                 $response->questionItem = $cat->questionItems->firstWhere('item_number', $response->item_number);
             }
         }
-        
-        $scoresByCategory = $submission->scores->groupBy('category_name');
+
+        $rawScoresByCategory = $submission->scores->groupBy('category_name');
+        $scoresByCategory = collect();
+        $sortCategoryScores = static function ($scores) {
+            return $scores->sortBy([
+                fn ($s) => $s->subscale_name === null ? 1 : 0,
+                fn ($s) => strtolower((string) ($s->subscale_name ?? '')),
+            ])->values();
+        };
+
+        foreach ($categories as $cat) {
+            if ($rawScoresByCategory->has($cat->name)) {
+                $scoresByCategory->put($cat->name, $sortCategoryScores($rawScoresByCategory->get($cat->name)));
+            }
+        }
+        foreach ($rawScoresByCategory as $catKey => $catScores) {
+            if (! $scoresByCategory->has($catKey)) {
+                $scoresByCategory->put($catKey, $sortCategoryScores($catScores));
+            }
+        }
+
         $responsesByCategory = $submission->responses->groupBy('category');
 
         $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('pdf.inventory-submission', compact('submission', 'scoresByCategory', 'responsesByCategory', 'categories'))

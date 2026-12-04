@@ -15,6 +15,12 @@ class User extends Authenticatable implements MustVerifyEmail
     /** @use HasFactory<UserFactory> */
     use HasFactory, Notifiable;
 
+    public const GENDERS = [
+        'Male',
+        'Female',
+        'Prefer not to say',
+    ];
+
     /**
      * The attributes that are mass assignable.
      *
@@ -25,6 +31,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'middle_initial',
         'last_name',
         'birthdate',
+        'gender',
         'program',
         'section',
         'contact_number',
@@ -61,6 +68,11 @@ class User extends Authenticatable implements MustVerifyEmail
     public function assignedDepartments()
     {
         return $this->belongsToMany(Department::class, 'counselor_departments');
+    }
+
+    public function studentInformationSheets()
+    {
+        return $this->hasMany(StudentInformationSheet::class);
     }
 
     /**
@@ -489,5 +501,10 @@ class User extends Authenticatable implements MustVerifyEmail
         natcasesort($all);
 
         return array_values($all);
+    }
+
+    public function getAgeAttribute(): ?int
+    {
+        return $this->birthdate ? (int) $this->birthdate->age : null;
     }
 }
