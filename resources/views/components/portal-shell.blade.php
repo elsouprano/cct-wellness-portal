@@ -146,5 +146,7 @@
             </div>
         </div>
     </div>
+
+    <x-inactivity-warning-modal />
 </div>
 

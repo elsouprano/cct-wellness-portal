@@ -20,6 +20,7 @@ return Application::configure(basePath: dirname(__DIR__))
         );
         $middleware->append(\App\Http\Middleware\SecurityHeaders::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureAccountIsActive::class);
+        $middleware->appendToGroup('web', \App\Http\Middleware\EnforceSessionInactivity::class);
         $middleware->appendToGroup('web', \App\Http\Middleware\EnsureSectionConfirmed::class);
         $middleware->alias([
             'counselor_or_admin' => \App\Http\Middleware\EnsureUserIsCounselorOrAdmin::class,

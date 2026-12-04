@@ -38,6 +38,25 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Role-Based Session Inactivity Timeout
+    |--------------------------------------------------------------------------
+    |
+    | Authoritative server-side inactivity limits in seconds per user role,
+    | along with the client-side warning lead time (1 minute prior).
+    |
+    */
+
+    'inactivity_warning_seconds' => 60,
+
+    'inactivity_timeouts' => [
+        'system_admin' => 600,
+        'guidance_counselor' => 600,
+        'student' => 900,
+        'default' => 900,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Session Encryption
     |--------------------------------------------------------------------------
     |

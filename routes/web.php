@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\AnnouncementController;
+use App\Http\Controllers\Auth\SessionHeartbeatController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\InventoryController;
 use App\Http\Controllers\ProfileController;
@@ -55,6 +56,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('/confirm-section', [\App\Http\Controllers\Student\SectionConfirmationController::class, 'show'])->name('student.section-confirmation.show');
     Route::post('/confirm-section', [\App\Http\Controllers\Student\SectionConfirmationController::class, 'store'])->name('student.section-confirmation.store');
 });
+
+Route::post('/session/heartbeat', [SessionHeartbeatController::class, 'store'])
+    ->middleware(['auth', 'throttle:30,1'])
+    ->name('session.heartbeat');
 
 Route::middleware(['auth', 'verified', 'counselor_or_admin'])->group(function () {
     // Announcements Counselor/Admin CRUD
