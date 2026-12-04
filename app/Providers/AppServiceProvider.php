@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Mail\BrevoTransport;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\ServiceProvider;
 
@@ -23,6 +24,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        DB::prohibitDestructiveCommands($this->app->isProduction());
+
         Mail::extend('brevo', function (array $config = []) {
             $apiKey = trim((string) ($config['key'] ?? config('services.brevo.key') ?? ''));
 

@@ -4,6 +4,7 @@ use Database\Seeders\FirstYearQuestionBankSeeder;
 use Database\Seeders\UpperYearsQuestionBankSeeder;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schedule;
 
 Artisan::command('inspire', function () {
@@ -55,17 +56,26 @@ Artisan::command('question-bank:import-all', function () {
  * TODO (PRODUCTION): Once hosted, set up the above cron entry on the server
  *   AND change the backup disk to an off-server cloud destination (see config/backup.php).
  */
-Schedule::command('backup:clean')
-    ->dailyAt('01:30')
-    ->appendOutputTo(storage_path('logs/backup.log'));
+$backupSchedules = [
+    'backup:clean' => '01:30',
+    'backup:run --only-db' => '02:00',
+    'backup:monitor' => '03:00',
+];
 
-Schedule::command('backup:run --only-db')
-    ->dailyAt('02:00')
-    ->appendOutputTo(storage_path('logs/backup.log'));
-
-Schedule::command('backup:monitor')
-    ->dailyAt('03:00')
-    ->appendOutputTo(storage_path('logs/backup.log'));
+foreach ($backupSchedules as $command => $time) {
+    Schedule::command($command)
+        ->dailyAt($time)
+        ->timezone('Asia/Manila')
+        ->withoutOverlapping(180)
+        ->onOneServer()
+        ->appendOutputTo(storage_path('logs/backup.log'))
+        ->onFailure(function () use ($command) {
+            Log::error('Scheduled backup command failed.', [
+                'command' => $command,
+                'disks' => config('backup.backup.destination.disks'),
+            ]);
+        });
+}
 
 Schedule::command('queue:prune-failed --hours=168')->daily();
 Schedule::command('auth:clear-resets')->daily();

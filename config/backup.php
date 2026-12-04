@@ -157,7 +157,7 @@ return [
              * protects is not a real disaster recovery plan.
              */
             'disks' => [
-                'backup',
+                env('BACKUP_DISK') ?: 'backup',
             ],
         ],
 
@@ -267,7 +267,7 @@ return [
     'monitor_backups' => [
         [
             'name' => env('APP_NAME', 'laravel-backup'),
-            'disks' => ['backup'],
+            'disks' => [env('BACKUP_DISK') ?: 'backup'],
             'health_checks' => [
                 \Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumAgeInDays::class => 1,
                 \Spatie\Backup\Tasks\Monitor\HealthChecks\MaximumStorageInMegabytes::class => 5000,
