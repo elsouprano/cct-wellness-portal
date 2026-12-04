@@ -101,6 +101,20 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Email Verification Link Expiration
+    |--------------------------------------------------------------------------
+    |
+    | Number of minutes that signed email verification links remain valid.
+    | Kept separate from password reset token expiration.
+    |
+    */
+
+    'verification' => [
+        'expire' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
     | Password Confirmation Timeout
     |--------------------------------------------------------------------------
     |

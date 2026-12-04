@@ -29,5 +29,14 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        $exceptions->render(function (\Illuminate\Routing\Exceptions\InvalidSignatureException $e, \Illuminate\Http\Request $request) {
+            if ($request->routeIs('verification.verify') && $request->user() && ! $request->user()->hasVerifiedEmail()) {
+                return redirect()->route('verification.notice')->with(
+                    'verification_error',
+                    'This verification link has expired or is invalid. Please request a new verification email below.'
+                );
+            }
+
+            return null;
+        });
     })->create();
