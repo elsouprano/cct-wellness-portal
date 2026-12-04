@@ -58,6 +58,19 @@ class SecurityHeaders
         // Do not leak URL to third parties
         $response->headers->set('Referrer-Policy', 'strict-origin-when-cross-origin');
 
+        // Restrict unused sensitive browser capabilities
+        $response->headers->set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+
+        // Enforce HSTS only for production requests recognized as HTTPS
+        if (app()->environment('production') && $request->isSecure()) {
+            $response->headers->set('Strict-Transport-Security', 'max-age=31536000');
+        }
+
+        // Discourage search engine indexing on staging and production portal routes
+        if (app()->environment(['staging', 'production'])) {
+            $response->headers->set('X-Robots-Tag', 'noindex, nofollow, noarchive');
+        }
+
         // Remove PHP/framework version disclosure
         $response->headers->remove('X-Powered-By');
 
