@@ -67,17 +67,29 @@ class ResponseQualityAssessmentService
         }
 
         $responseCategories = $responses->pluck('category')->unique()->filter()->values()->all();
+        $yearLevel = $submission->year_level
+            ?: ($submission->user?->getAssignedInventoryYearLevel() ?? '3rd');
         $categories = collect();
 
         if ($academicYear && ! empty($responseCategories)) {
-            $categories = QuestionCategory::where('academic_year_id', $academicYear->id)
+            $categories = QuestionCategory::forYearLevel($yearLevel, $academicYear->id)
                 ->whereIn('name', $responseCategories)
                 ->with(['questionItems', 'correlatedPairs.itemA', 'correlatedPairs.itemB'])
                 ->get();
+
+            $matchedNames = $categories->pluck('name')->all();
+            $missingNames = array_values(array_diff($responseCategories, $matchedNames));
+            if (! empty($missingNames)) {
+                $fallback = QuestionCategory::where('academic_year_id', $academicYear->id)
+                    ->whereIn('name', $missingNames)
+                    ->with(['questionItems', 'correlatedPairs.itemA', 'correlatedPairs.itemB'])
+                    ->get()
+                    ->unique('name');
+                $categories = $categories->concat($fallback);
+            }
         }
 
         if ($categories->isEmpty()) {
-            $yearLevel = $submission->user?->year_level ?? '3rd';
             $categoriesQuery = QuestionCategory::forYearLevel($yearLevel, $academicYear?->id)
                 ->with(['questionItems', 'correlatedPairs.itemA', 'correlatedPairs.itemB']);
 

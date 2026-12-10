@@ -7,7 +7,7 @@
                     {{ __('Question Bank') }}
                 </h1>
                 <p class="text-xs text-muted-foreground mt-0.5">
-                    Centralized Question Repository &amp; Year-Level Assessment Inventories
+                    Question Library &amp; Questions by Year Level
                 </p>
             </div>
             @if($currentYear)
@@ -83,14 +83,14 @@
                         :class="activeSection === 'assignments' ? 'bg-surface text-primary font-bold shadow-2xs' : 'text-muted-foreground hover:text-foreground font-medium'"
                         class="min-h-[44px] px-3.5 py-2 rounded-token-md text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5 cursor-pointer">
                     <x-icon name="calendar" class="w-4 h-4 shrink-0" />
-                    <span>Year-Level Inventories</span>
+                    <span>Questions by Year Level</span>
                 </button>
                 <button type="button"
                         @click="activeSection = 'repository'"
                         :class="activeSection === 'repository' ? 'bg-surface text-primary font-bold shadow-2xs' : 'text-muted-foreground hover:text-foreground font-medium'"
                         class="min-h-[44px] px-3.5 py-2 rounded-token-md text-xs sm:text-sm transition-colors inline-flex items-center gap-1.5 cursor-pointer">
                     <x-icon name="archive-box" class="w-4 h-4 shrink-0" />
-                    <span>Centralized Repository</span>
+                    <span>Question Library</span>
                     <span class="px-1.5 py-0.5 rounded-full text-[11px] bg-primary/10 text-primary font-bold tabular-nums">
                         {{ $allRepositoryCategories->count() }}
                     </span>
@@ -139,10 +139,10 @@
                     <!-- Section Intro -->
                     <div class="p-4 sm:p-6 border-b border-border bg-surface-subtle/50">
                         <h2 class="text-base sm:text-lg font-heading font-bold text-foreground">
-                            Year-Level Question Inventories
+                            Questions by Year Level
                         </h2>
                         <p class="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                            Assign instruments from the centralized repository to each year level. Removing a category from a year level keeps its questions safe in the repository.
+                            Assign reusable instruments from the Question Library to the appropriate year-level inventory. Removing a category from a year level keeps its questions safe in the Question Library, and updates do not alter completed historical submissions.
                         </p>
                     </div>
 
@@ -189,7 +189,7 @@
                                 @if($assignedCats->isEmpty())
                                     <div class="py-10 text-center text-muted-foreground flex flex-col items-center justify-center space-y-2">
                                         <p class="text-sm font-medium text-foreground">No categories assigned to {{ $yl }} Year yet.</p>
-                                        <p class="text-xs">Use the <strong>Assign category</strong> button above to assign an instrument from the repository.</p>
+                                        <p class="text-xs">Use the <strong>Assign category</strong> button above to assign an instrument from the Question Library.</p>
                                     </div>
                                 @else
                                     <!-- Clean Responsive Row List (Zero Horizontal Scroll, Quiet Actions + ⋯ Menu) -->
@@ -257,7 +257,7 @@
                                                                       action="{{ route('question-bank.remove-year-level', $assignment) }}"
                                                                       data-confirm="delete"
                                                                       data-confirm-title="Remove from {{ $yl }} Year?"
-                                                                      data-confirm-message="Remove '{{ addslashes($category->label()) }}' from {{ $yl }} Year? Its questions stay safely stored in the Centralized Repository.">
+                                                                      data-confirm-message="Remove '{{ addslashes($category->label()) }}' from {{ $yl }} Year? Its questions stay safely stored in the Question Library.">
                                                                     @csrf
                                                                     @method('DELETE')
                                                                     <button type="submit"
@@ -287,10 +287,10 @@
                     <div class="p-4 sm:p-6 border-b border-border bg-surface-subtle/50 flex flex-col md:flex-row md:items-center justify-between gap-4">
                         <div class="min-w-0">
                             <h2 class="text-base sm:text-lg font-heading font-bold text-foreground">
-                                Centralized Category &amp; Question Repository
+                                Question Library
                             </h2>
                             <p class="text-xs sm:text-sm text-muted-foreground mt-0.5">
-                                Each assessment instrument is stored once and assigned across year levels without duplicating questions.
+                                Each assessment instrument is maintained once in this reusable library and assigned across year levels without duplicating questions. Updating library items never alters completed historical submissions.
                             </p>
                         </div>
 
@@ -320,7 +320,7 @@
                     <div class="p-4 sm:p-6">
                         @if($allRepositoryCategories->isEmpty())
                             <div class="py-10 text-center text-muted-foreground space-y-2">
-                                <p class="text-sm font-medium text-foreground">No categories found in the repository.</p>
+                                <p class="text-sm font-medium text-foreground">No categories found in the Question Library.</p>
                                 <p class="text-xs">Try clearing your search filter or use the <strong>New category</strong> button above.</p>
                             </div>
                         @else
@@ -383,9 +383,11 @@
                                                         @if($canDelete)
                                                             <form action="{{ route('question-bank.destroy', $category) }}"
                                                                   method="POST"
+                                                                  data-confirm-password
+                                                                  data-confirm-action="question_bank.destroy"
                                                                   data-confirm="delete"
-                                                                  data-confirm-title="Delete Category?"
-                                                                  data-confirm-message="Permanently delete '{{ addslashes($category->label()) }}' and its questions from the repository? This action cannot be undone.">
+                                                                  data-confirm-title="Delete Category"
+                                                                  data-confirm-message="Enter your current password to permanently delete '{{ addslashes($category->label()) }}' and its questions.">
                                                                 @csrf
                                                                 @method('DELETE')
                                                                 <button type="submit"

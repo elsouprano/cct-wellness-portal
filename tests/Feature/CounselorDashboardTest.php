@@ -189,7 +189,8 @@ class CounselorDashboardTest extends TestCase
         $response->assertStatus(404);
 
         // Counselor Single cannot export submission B
-        $exportResponse = $this->actingAs($this->counselorSingle)->get(route('staff.inventory.export', $subB->id));
+        $exportToken = $this->confirmActionToken($this->counselorSingle, 'inventory.export_pdf');
+        $exportResponse = $this->actingAs($this->counselorSingle)->get(route('staff.inventory.export', ['submission' => $subB->id, 'confirm_token' => $exportToken]));
         $exportResponse->assertStatus(404);
     }
 

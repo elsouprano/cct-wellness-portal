@@ -87,7 +87,7 @@ class StaffUIRedesignTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('Unusually Fast Response Detection');
-        $response->assertSee('Straightlining Detection');
+        $response->assertSee('Same Answer Repeatedly Detection');
         $response->assertSee('Contradictory Answer Detection');
 
         // Font scale classes

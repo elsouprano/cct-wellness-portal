@@ -91,12 +91,12 @@
                     </div>
                 </a>
 
-                <!-- Card 3: Pending -->
+                <!-- Card 3: Not Yet Submitted -->
                 <a href="{{ route('staff.students.index', ['status' => 'active', 'submission_status' => 'pending']) }}" 
                    class="group bg-surface rounded-token-lg p-6 border border-border shadow-xs flex flex-col justify-between hover:shadow-sm hover:border-warning-border transition-colors duration-150 cursor-pointer">
                     <div class="flex items-center justify-between">
                         <span class="text-xs font-bold uppercase tracking-wider text-warning-foreground flex items-center gap-1.5">
-                            Pending
+                            Not Yet Submitted
                             <svg aria-hidden="true" class="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
                             </svg>
@@ -161,7 +161,7 @@
                         <p class="font-bold text-success text-sm sm:text-base mt-0.5">{{ number_format($submittedCount) }}</p>
                     </a>
                     <a href="{{ route('staff.students.index', ['submission_status' => 'pending']) }}" class="group min-h-[44px] rounded-token-md p-2 hover:bg-warning-subtle transition-colors cursor-pointer block">
-                        <p class="text-xs text-warning-foreground uppercase font-semibold">Pending</p>
+                        <p class="text-xs text-warning-foreground uppercase font-semibold">Not Yet Submitted</p>
                         <p class="font-bold text-warning text-sm sm:text-base mt-0.5">{{ number_format($pendingCount) }}</p>
                     </a>
                 </div>
@@ -325,11 +325,11 @@
                                         <td data-label="Quality" class="px-5 py-4 whitespace-nowrap">
                                             @if($submission->quality_classification === 'FOR REVIEW' || $submission->flags->count() > 0)
                                                 <x-badge variant="danger" icon="exclamation-triangle">
-                                                    For Review ({{ $submission->flags->count() }} flag{{ $submission->flags->count() === 1 ? '' : 's' }})
+                                                    Needs Quality Review ({{ $submission->flags->count() }} flag{{ $submission->flags->count() === 1 ? '' : 's' }})
                                                 </x-badge>
                                             @else
                                                 <x-badge variant="success" icon="check">
-                                                    Acceptable
+                                                    No Quality Flags Detected
                                                 </x-badge>
                                             @endif
                                         </td>
@@ -398,7 +398,7 @@
                             <div class="space-y-1">
                                 <div class="flex flex-wrap items-center gap-2.5">
                                     <h2 class="font-heading text-lg sm:text-xl font-bold text-foreground">Student Individual Inventory Complete</h2>
-                                    <x-badge variant="success" icon="check">Submitted</x-badge>
+                                    <x-badge variant="success" icon="check">Completed and Submitted</x-badge>
                                 </div>
                                 <p class="text-muted-foreground text-sm leading-relaxed">
                                     You've successfully completed your Student Individual Inventory for the {{ $academicYearLabel ?? 'current' }} academic year.
@@ -424,7 +424,7 @@
                                     <h2 class="font-heading text-lg sm:text-xl font-bold text-foreground leading-snug">
                                         Your Student Individual Inventory for A.Y. {{ $academicYearLabel }} is now open
                                     </h2>
-                                    <x-badge variant="primary" icon="clock">Pending</x-badge>
+                                    <x-badge variant="primary" icon="clock">Not Yet Completed</x-badge>
                                 </div>
                                 <p class="text-muted-foreground text-sm leading-relaxed">
                                     You have not yet completed your Student Individual Inventory for the {{ $academicYearLabel ?? 'current' }} academic year. Please complete and submit the form before the closing date.

@@ -499,7 +499,7 @@
                                         </div>
                                     </form>
                                     
-                                    <form method="POST" action="{{ route('interpretation-ranges.destroy', ['question_category' => $category, 'range' => $range]) }}" data-confirm="delete" data-confirm-title="Delete Interpretation Range" x-ref="deleteForm" class="hidden">
+                                    <form method="POST" action="{{ route('interpretation-ranges.destroy', ['question_category' => $category, 'range' => $range]) }}" data-confirm-password data-confirm-action="interpretation_ranges.destroy" data-confirm="delete" data-confirm-title="Delete Interpretation Range" data-confirm-message="Enter your current password to delete this clinical interpretation range." x-ref="deleteForm" class="hidden">
                                         @csrf
                                         @method('DELETE')
                                     </form>

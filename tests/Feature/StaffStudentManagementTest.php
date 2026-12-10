@@ -50,10 +50,12 @@ class StaffStudentManagementTest extends TestCase
         // Admin archives the student
         $response = $this->actingAs($this->admin)
             ->from(route('staff.students.show', $this->student))
-            ->patch(route('staff.students.archive', $this->student));
+            ->patch(route('staff.students.archive', $this->student), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertRedirect(route('staff.students.show', $this->student));
-        $response->assertSessionHas('success', 'Student archived successfully.');
+        $response->assertSessionHas('success', 'Student account deactivated successfully.');
 
         $this->student->refresh();
         $this->assertFalse((bool) $this->student->is_active);
@@ -64,12 +66,12 @@ class StaffStudentManagementTest extends TestCase
         $indexResponse = $this->actingAs($this->admin)->get(route('staff.students.index'));
         $indexResponse->assertDontSee($this->student->student_id);
 
-        // Student profile is still accessible directly and shows Archived badge
+        // Student profile is still accessible directly and shows Account Deactivated badge
         $showResponse = $this->actingAs($this->admin)->get(route('staff.students.show', $this->student));
         $showResponse->assertOk();
-        $showResponse->assertSee('Archived');
-        // The archive button is hidden since already archived
-        $showResponse->assertDontSee('Archive Student');
+        $showResponse->assertSee('Account Deactivated');
+        // The deactivate button is hidden since already deactivated
+        $showResponse->assertDontSee('Deactivate Account');
     }
 
     public function test_non_admin_users_cannot_archive_students(): void
@@ -103,17 +105,17 @@ class StaffStudentManagementTest extends TestCase
             'deactivated_by' => $this->admin->id,
         ]);
 
-        // Archived student shows Unarchive button
+        // Deactivated student shows Reactivate Account button
         $showResponse = $this->actingAs($this->admin)->get(route('staff.students.show', $this->student));
-        $showResponse->assertSee('Unarchive Student');
+        $showResponse->assertSee('Reactivate Account');
 
-        // Admin unarchives student
+        // Admin reactivates student
         $response = $this->actingAs($this->admin)
             ->from(route('staff.students.show', $this->student))
             ->patch(route('staff.students.unarchive', $this->student));
 
         $response->assertRedirect(route('staff.students.show', $this->student));
-        $response->assertSessionHas('success', 'Student unarchived successfully.');
+        $response->assertSessionHas('success', 'Student account reactivated successfully.');
 
         $this->student->refresh();
         $this->assertTrue((bool) $this->student->is_active);
@@ -177,7 +179,9 @@ class StaffStudentManagementTest extends TestCase
     {
         // If target is counselor, abort 404
         $this->actingAs($this->admin)
-            ->patch(route('staff.students.archive', $this->counselor))
+            ->patch(route('staff.students.archive', $this->counselor), [
+                'confirm_password' => 'password',
+            ])
             ->assertStatus(404);
 
         $this->actingAs($this->admin)

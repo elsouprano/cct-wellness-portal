@@ -52,7 +52,9 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
         $this->assertFalse($this->pastYear->canBeSetActive());
 
         $response = $this->actingAs($this->admin)
-            ->patch(route('institution.academic-years.set-current', $this->pastYear->id));
+            ->patch(route('institution.academic-years.set-current', $this->pastYear->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertSessionHasErrors(['error' => "Cannot set '{$this->pastYear->label}' as active: only a later academic year can be activated."]);
         $this->assertTrue($this->activeYear->fresh()->is_current);
@@ -80,6 +82,7 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
         $response = $this->actingAs($this->admin)
             ->patch(route('institution.academic-years.set-current', $futureYear->id), [
                 'confirmed' => '1',
+                'confirm_password' => 'password',
             ]);
 
         $response->assertSessionHas('status');
@@ -90,7 +93,9 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
     public function test_active_academic_year_cannot_be_archived(): void
     {
         $response = $this->actingAs($this->admin)
-            ->delete(route('institution.academic-years.destroy', $this->activeYear->id));
+            ->delete(route('institution.academic-years.destroy', $this->activeYear->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertSessionHasErrors('error');
         $this->assertNull($this->activeYear->fresh()->archived_at);
@@ -106,7 +111,9 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
         ]);
 
         $response = $this->actingAs($this->admin)
-            ->delete(route('institution.departments.destroy', $this->dept->id));
+            ->delete(route('institution.departments.destroy', $this->dept->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertSessionHasErrors('error');
         $this->assertNull($this->dept->fresh()->archived_at);
@@ -125,7 +132,9 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
         ]);
 
         $response = $this->actingAs($this->admin)
-            ->delete(route('institution.programs.destroy', $this->program->id));
+            ->delete(route('institution.programs.destroy', $this->program->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertSessionHasErrors('error');
         $this->assertNull($this->program->fresh()->archived_at);
@@ -134,7 +143,9 @@ class InstitutionArchiveAndSetActiveTest extends TestCase
     public function test_admin_can_archive_and_restore_program_without_active_schedules(): void
     {
         $response = $this->actingAs($this->admin)
-            ->delete(route('institution.programs.destroy', $this->program->id));
+            ->delete(route('institution.programs.destroy', $this->program->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertRedirect(route('institution.index', ['archived' => 1]));
         $this->assertNotNull($this->program->fresh()->archived_at);

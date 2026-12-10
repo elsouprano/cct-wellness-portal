@@ -57,7 +57,9 @@ class YearLevelManagementTest extends TestCase
         $student3 = User::factory()->create(['role' => 'student', 'year_level' => '3rd', 'section' => '3 B', 'year_level_confirmed' => true]);
         $student4 = User::factory()->create(['role' => 'student', 'year_level' => '4th', 'section' => '4-1', 'year_level_confirmed' => true]);
 
-        $response = $this->actingAs($admin)->post('/manage/year-levels/bulk-promote');
+        $response = $this->actingAs($admin)->post('/manage/year-levels/bulk-promote', [
+            'confirm_password' => 'password',
+        ]);
 
         $response->assertRedirect('/manage/year-levels');
 
@@ -299,11 +301,11 @@ class YearLevelManagementTest extends TestCase
             'response_value' => '2',
         ]);
 
-        // Draft submission MUST be discarded
-        $this->assertDatabaseMissing('inventory_submissions', [
+        // Draft submission MUST be preserved
+        $this->assertDatabaseHas('inventory_submissions', [
             'id' => $draftSubmission->id,
         ]);
-        $this->assertDatabaseMissing('inventory_responses', [
+        $this->assertDatabaseHas('inventory_responses', [
             'id' => $draftResponse->id,
         ]);
     }
@@ -357,13 +359,15 @@ class YearLevelManagementTest extends TestCase
             'response_value' => '2',
         ]);
 
-        $this->actingAs($admin)->post('/manage/year-levels/bulk-promote');
+        $this->actingAs($admin)->post('/manage/year-levels/bulk-promote', [
+            'confirm_password' => 'password',
+        ]);
 
         $student->refresh();
         $this->assertEquals('2nd', $student->year_level);
 
-        $this->assertDatabaseMissing('inventory_submissions', ['id' => $draftSubmission->id]);
-        $this->assertDatabaseMissing('inventory_responses', ['id' => $draftResponse->id]);
+        $this->assertDatabaseHas('inventory_submissions', ['id' => $draftSubmission->id]);
+        $this->assertDatabaseHas('inventory_responses', ['id' => $draftResponse->id]);
     }
 
     public function test_counselor_cannot_execute_bulk_promote()

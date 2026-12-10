@@ -197,6 +197,7 @@ class CounselorAllDepartmentsDefaultTest extends TestCase
             'last_name' => $counselor->last_name,
             'email' => $counselor->email,
             'department_ids' => [$this->deptB->id],
+            'confirm_password' => 'password',
         ])->assertRedirect(route('manage.accounts.index'));
 
         $counselor->refresh();
@@ -205,13 +206,15 @@ class CounselorAllDepartmentsDefaultTest extends TestCase
         // Dept A is now blocked across profiles, submissions, PDF export, and flagged responses
         $this->actingAs($counselor)->get(route('staff.students.show', $this->studentA))->assertNotFound();
         $this->actingAs($counselor)->get(route('staff.inventory.show', $subA))->assertNotFound();
-        $this->actingAs($counselor)->get(route('staff.inventory.export', $subA))->assertNotFound();
+        $tokenA = $this->confirmActionToken($counselor, 'inventory.export_pdf');
+        $this->actingAs($counselor)->get(route('staff.inventory.export', ['submission' => $subA->id, 'confirm_token' => $tokenA]))->assertNotFound();
         $this->actingAs($counselor)->patch(route('staff.flags.review', $flagA))->assertNotFound();
 
         // Dept B remains accessible
         $this->actingAs($counselor)->get(route('staff.students.show', $this->studentB))->assertOk();
         $this->actingAs($counselor)->get(route('staff.inventory.show', $subB))->assertOk();
-        $this->actingAs($counselor)->get(route('staff.inventory.export', $subB))->assertOk();
+        $tokenB = $this->confirmActionToken($counselor, 'inventory.export_pdf');
+        $this->actingAs($counselor)->get(route('staff.inventory.export', ['submission' => $subB->id, 'confirm_token' => $tokenB]))->assertOk();
         $this->actingAs($counselor)->patch(route('staff.flags.review', $flagB))->assertRedirect();
     }
 
@@ -277,7 +280,8 @@ class CounselorAllDepartmentsDefaultTest extends TestCase
         $this->assertNull($this->admin->getAllowedProgramIds());
         $this->actingAs($this->admin)->get(route('staff.students.show', $this->studentA))->assertOk();
         $this->actingAs($this->admin)->get(route('staff.inventory.show', $subA))->assertOk();
-        $this->actingAs($this->admin)->get(route('staff.inventory.export', $subA))->assertOk();
+        $adminToken = $this->confirmActionToken($this->admin, 'inventory.export_pdf');
+        $this->actingAs($this->admin)->get(route('staff.inventory.export', ['submission' => $subA->id, 'confirm_token' => $adminToken]))->assertOk();
         $this->actingAs($this->admin)->get(route('activity-logs.index'))->assertOk();
     }
 

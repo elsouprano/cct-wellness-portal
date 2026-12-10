@@ -72,11 +72,13 @@ class AssessmentSchedule extends Model
 
     public static function getActiveForUser($user, $academicYearId)
     {
-        if (empty($user->year_level)) {
-            return null; // Block users with no year_level
+        $yearLevel = method_exists($user, 'getAssignedInventoryYearLevel')
+            ? $user->getAssignedInventoryYearLevel()
+            : $user->year_level;
+
+        if (empty($yearLevel)) {
+            return null; // Block users with no assigned inventory year_level
         }
-        
-        $yearLevel = $user->year_level;
         $now = now();
         $dateStr = $now->toDateString();
         $timeHi = $now->format('H:i');
@@ -107,11 +109,13 @@ class AssessmentSchedule extends Model
 
     public static function getUpcomingForUser($user, $academicYearId)
     {
-        if (empty($user->year_level)) {
+        $yearLevel = method_exists($user, 'getAssignedInventoryYearLevel')
+            ? $user->getAssignedInventoryYearLevel()
+            : $user->year_level;
+
+        if (empty($yearLevel)) {
             return null;
         }
-
-        $yearLevel = $user->year_level;
         $now = now();
         $dateStr = $now->toDateString();
         $timeHi = $now->format('H:i');

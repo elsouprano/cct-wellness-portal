@@ -5,8 +5,11 @@
             <h1 class="font-heading font-semibold text-base text-foreground leading-tight truncate">
                 {{ __('Student Individual Inventory') }}
             </h1>
+            @php
+                $assignedFormYear = $submission->year_level ?: auth()->user()->getAssignedInventoryYearLevel();
+            @endphp
             <p class="text-xs font-medium text-muted-foreground shrink-0">
-                {{ __('A.Y. :ay · :year Year', ['ay' => $submission->academic_year, 'year' => auth()->user()->year_level ?: '']) }}
+                {{ __('A.Y. :ay · :year Year', ['ay' => $submission->academic_year, 'year' => $assignedFormYear ?: '']) }}
             </p>
         </div>
     </x-slot>

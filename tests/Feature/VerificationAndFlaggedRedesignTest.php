@@ -305,7 +305,8 @@ class VerificationAndFlaggedRedesignTest extends TestCase
                 ->firstOrFail();
 
             // Verify controller streams real PDF cleanly
-            $pdfResponse = $this->actingAs($this->admin)->get(route('staff.inventory.export', $submission));
+            $pdfToken = $this->confirmActionToken($this->admin, 'inventory.export_pdf');
+            $pdfResponse = $this->actingAs($this->admin)->get(route('staff.inventory.export', ['submission' => $submission->id, 'confirm_token' => $pdfToken]));
             $pdfResponse->assertOk();
             $this->assertStringContainsString('application/pdf', (string) $pdfResponse->headers->get('content-type'));
 
@@ -321,7 +322,7 @@ class VerificationAndFlaggedRedesignTest extends TestCase
             $responsesByCategory = $submission->responses->groupBy('category');
 
             $html = view('pdf.inventory-submission', compact('submission', 'scoresByCategory', 'responsesByCategory', 'categories'))->render();
-            $computedScoresPart = explode('Computed Scores', $html, 2)[1] ?? '';
+            $computedScoresPart = explode('Assessment Results &amp; Scores', $html, 2)[1] ?? '';
 
             $this->assertNotSame('', $computedScoresPart);
             $this->assertStringNotContainsString('>N/A<', preg_replace('/\s+/', '', $computedScoresPart));

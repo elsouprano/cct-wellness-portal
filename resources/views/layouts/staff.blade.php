@@ -61,7 +61,7 @@
                     ['route' => 'staff.flags.index', 'label' => 'Flagged Responses', 'icon' => $icons['flags']],
                     ['route' => 'analytics.index', 'label' => 'Analytics', 'icon' => $icons['analytics']],
                     ['route' => 'announcements.index', 'label' => 'Announcements', 'icon' => $icons['announcements']],
-                    ['route' => 'my-activity.index', 'label' => 'My activity', 'icon' => $icons['activity-logs']],
+                    ['route' => 'my-activity.index', 'label' => 'My Activity', 'icon' => $icons['activity-logs']],
                 ];
             } else {
                 $adminTopItems = [
@@ -214,6 +214,7 @@
         <x-scroll-to-top />
         <x-logout-popup />
         <x-confirm-action-modal />
+        <x-password-confirm-modal />
         
         @stack('scripts')
     </body>

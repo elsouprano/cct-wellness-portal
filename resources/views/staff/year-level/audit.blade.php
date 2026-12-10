@@ -50,9 +50,9 @@
                                         @elseif($log->action === 'student_section_confirmation')
                                             <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full bg-blue-100 text-blue-800 border border-blue-200">Section Confirmed</span>
                                         @elseif($log->action === 'bulk_promote')
-                                            <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full bg-secondary/10 text-secondary border border-secondary/20">Bulk Promote</span>
+                                            <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full bg-secondary/10 text-secondary border border-secondary/20">Batch Advance All Eligible Students</span>
                                         @else
-                                            <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full bg-primary/10 text-primary border border-primary/20">Manual Override</span>
+                                            <span class="px-3 py-1 inline-flex text-xs font-semibold rounded-full bg-primary/10 text-primary border border-primary/20">Manual Adjustment</span>
                                         @endif
                                     </td>
                                     <td data-label="Change" class="px-6 py-4 lg:whitespace-nowrap text-sm text-foreground/70">

@@ -216,7 +216,7 @@ class QuestionBankController extends Controller
         });
 
         return redirect()->route('question-bank.index')
-            ->with('success', "Category '{$category->name}' created in repository successfully.");
+            ->with('success', "Category '{$category->name}' created in Question Library successfully.");
     }
 
     public function edit(QuestionCategory $category)
@@ -584,7 +584,7 @@ class QuestionBankController extends Controller
             oldValues: ['year_level' => $yearLevel],
         );
 
-        return back()->with('success', "Removed '{$categoryName}' from {$yearLevel} Year. The category and its questions remain safe in the Centralized Repository.");
+        return back()->with('success', "Removed '{$categoryName}' from {$yearLevel} Year. The category and its questions remain safe in the Question Library.");
     }
 
     /**

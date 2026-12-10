@@ -77,7 +77,7 @@ class StudentNoScheduleAndMockSeederTest extends TestCase
 
         $invResponse = $this->actingAs($this->student)->get(route('inventory.index'));
         $invResponse->assertOk();
-        $invResponse->assertSee('No Inventory Schedule Set');
+        $invResponse->assertSee('No Open Assessment Right Now');
         $invResponse->assertSee('has not yet set an assessment schedule');
     }
 

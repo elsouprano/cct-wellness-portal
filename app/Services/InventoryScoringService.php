@@ -16,14 +16,26 @@ class InventoryScoringService
         $responseCategoryNames = $responses->pluck('category')->unique()->filter()->values()->all();
 
         $academicYearId = \App\Models\AcademicYear::where('label', $submission->academic_year)->value('id');
-        $yearLevel = $submission->user?->year_level ?? '3rd';
+        $yearLevel = $submission->year_level
+            ?: ($submission->user?->getAssignedInventoryYearLevel() ?? '3rd');
 
         $categories = collect();
         if ($academicYearId && ! empty($responseCategoryNames)) {
             $categories = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])
-                ->where('academic_year_id', $academicYearId)
+                ->forYearLevel($yearLevel, $academicYearId)
                 ->whereIn('name', $responseCategoryNames)
                 ->get();
+
+            $matchedNames = $categories->pluck('name')->all();
+            $missingNames = array_values(array_diff($responseCategoryNames, $matchedNames));
+            if (! empty($missingNames)) {
+                $fallback = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])
+                    ->where('academic_year_id', $academicYearId)
+                    ->whereIn('name', $missingNames)
+                    ->get()
+                    ->unique('name');
+                $categories = $categories->concat($fallback);
+            }
         }
         if ($categories->isEmpty()) {
             $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])

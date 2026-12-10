@@ -113,7 +113,9 @@ class InterpretationRangeManagementTest extends TestCase
         $response = $this->actingAs($admin)->delete(route('interpretation-ranges.destroy', [
             'question_category' => $catB,
             'range' => $rangeA,
-        ]));
+        ]), [
+            'confirm_password' => 'password',
+        ]);
 
         $response->assertStatus(404);
         $this->assertDatabaseHas('interpretation_ranges', ['id' => $rangeA->id]);

@@ -72,7 +72,8 @@ class StaffAnalyticsTest extends TestCase
         $response->assertSee('Analytics Dashboard');
 
         // Test CSV export streams with 200
-        $exportResponse = $this->actingAs($counselor)->get(route('analytics.export'));
+        $exportToken = $this->confirmActionToken($counselor, 'analytics.export_csv');
+        $exportResponse = $this->actingAs($counselor)->get(route('analytics.export', ['confirm_token' => $exportToken]));
         $exportResponse->assertStatus(200);
         $this->assertStringContainsString('text/csv', $exportResponse->headers->get('content-type'));
     }
@@ -121,7 +122,8 @@ class StaffAnalyticsTest extends TestCase
             'severity_label' => 'Moderate',
         ]);
 
-        $exportResponse = $this->actingAs($counselor)->get(route('analytics.export'));
+        $exportToken2 = $this->confirmActionToken($counselor, 'analytics.export_csv');
+        $exportResponse = $this->actingAs($counselor)->get(route('analytics.export', ['confirm_token' => $exportToken2]));
         $exportResponse->assertStatus(200);
 
         ob_start();

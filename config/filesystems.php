@@ -15,6 +15,15 @@ return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
 
+    'uploads_disk' => env('UPLOADS_DISK', 'public'),
+
+    /*
+     * Optional read-only fallback disk for cross-disk transitions ('public' <-> 'r2_uploads').
+     * When null, automatically falls back between 'r2_uploads' and 'public' if the alternate disk is configured.
+     * Set to 'none' to disable fallback reads.
+     */
+    'uploads_fallback_disk' => env('UPLOADS_FALLBACK_DISK'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks
@@ -69,6 +78,33 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'r2_uploads' => [
+            'driver' => 's3',
+            'key' => env('R2_UPLOADS_ACCESS_KEY_ID'),
+            'secret' => env('R2_UPLOADS_SECRET_ACCESS_KEY'),
+            'region' => env('R2_REGION', 'auto'),
+            'bucket' => env('R2_UPLOADS_BUCKET'),
+            'url' => env('R2_UPLOADS_URL'),
+            'endpoint' => env('R2_UPLOADS_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
+            'throw' => false,
+            'report' => false,
+        ],
+
+        'r2_backups' => [
+            'driver' => 's3',
+            'key' => env('R2_BACKUPS_ACCESS_KEY_ID'),
+            'secret' => env('R2_BACKUPS_SECRET_ACCESS_KEY'),
+            'region' => env('R2_REGION', 'auto'),
+            'bucket' => env('R2_BACKUPS_BUCKET'),
+            'endpoint' => env('R2_BACKUPS_ENDPOINT'),
+            'use_path_style_endpoint' => true,
+            'visibility' => 'private',
             'throw' => false,
             'report' => false,
         ],

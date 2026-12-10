@@ -24,7 +24,7 @@
                 Submitted on: {{ $submission->submitted_at->format('F j, Y g:i A') }}
             </p>
 
-            <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Home</a>
+            <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Dashboard</a>
         </div>
     </div>
 </x-app-layout>

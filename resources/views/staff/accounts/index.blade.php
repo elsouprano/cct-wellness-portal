@@ -126,7 +126,7 @@
                                                 @else
                                                     <span class="inline-flex items-center gap-1.5 text-xs font-medium text-foreground/60" title="Deactivated by {{ $counselor->deactivatedBy?->first_name ?? 'Admin' }} at {{ $counselor->deactivated_at?->format('Y-m-d') }}">
                                                         <span class="w-2 h-2 rounded-full bg-foreground/40"></span>
-                                                        Inactive
+                                                        Account Deactivated
                                                     </span>
                                                 @endif
                                             </td>
@@ -154,9 +154,11 @@
                                                     
                                                     <!-- Password Reset Form -->
                                                     <form method="POST" action="{{ route('manage.accounts.password-reset', $counselor) }}" class="inline-block m-0"
+                                                          data-confirm-password
+                                                          data-confirm-action="accounts.password_reset"
                                                           data-confirm="save"
                                                           data-confirm-title="Send Password Reset"
-                                                          data-confirm-message="Send a password reset link to {{ $counselor->email }}?"
+                                                          data-confirm-message="Enter your current password to send a password reset link to {{ $counselor->email }}."
                                                           data-confirm-button="Send Link">
                                                         @csrf
                                                         <button 
@@ -172,10 +174,12 @@
 
                                                     <!-- Toggle Status Form -->
                                                     <form method="POST" action="{{ route('manage.accounts.toggle-status', $counselor) }}" class="inline-block m-0"
+                                                          data-confirm-password
+                                                          data-confirm-action="accounts.toggle_status"
                                                           data-confirm="{{ $counselor->is_active ? 'delete' : 'save' }}"
                                                           data-confirm-title="{{ $counselor->is_active ? 'Deactivate Account' : 'Reactivate Account' }}"
-                                                          data-confirm-message="Are you sure you want to {{ $counselor->is_active ? 'deactivate' : 'reactivate' }} {{ $counselor->first_name }} {{ $counselor->last_name }}?{{ $counselor->is_active ? ' This counselor will immediately lose access to the portal.' : '' }}"
-                                                          data-confirm-button="{{ $counselor->is_active ? 'Deactivate' : 'Reactivate' }}">
+                                                          data-confirm-message="Enter your current password to {{ $counselor->is_active ? 'deactivate' : 'reactivate' }} {{ $counselor->first_name }} {{ $counselor->last_name }}.{{ $counselor->is_active ? ' Deactivating this account prevents them from signing in while retaining their activity records.' : '' }}"
+                                                          data-confirm-button="{{ $counselor->is_active ? 'Deactivate Account' : 'Reactivate Account' }}">
                                                         @csrf
                                                         @method('PATCH')
                                                         <button 
@@ -271,9 +275,11 @@
                                             
                                             <!-- Reset Password -->
                                             <form method="POST" action="{{ route('manage.accounts.password-reset', $counselor) }}" class="inline-block m-0"
+                                                  data-confirm-password
+                                                  data-confirm-action="accounts.password_reset"
                                                   data-confirm="save"
                                                   data-confirm-title="Send Password Reset"
-                                                  data-confirm-message="Send a password reset link to {{ $counselor->email }}?"
+                                                  data-confirm-message="Enter your current password to send a password reset link to {{ $counselor->email }}."
                                                   data-confirm-button="Send Link">
                                                 @csrf
                                                 <button 
@@ -285,9 +291,11 @@
 
                                             <!-- Toggle Status -->
                                             <form method="POST" action="{{ route('manage.accounts.toggle-status', $counselor) }}" class="inline-block m-0"
+                                                  data-confirm-password
+                                                  data-confirm-action="accounts.toggle_status"
                                                   data-confirm="{{ $counselor->is_active ? 'delete' : 'save' }}"
                                                   data-confirm-title="{{ $counselor->is_active ? 'Deactivate Account' : 'Reactivate Account' }}"
-                                                  data-confirm-message="Are you sure you want to {{ $counselor->is_active ? 'deactivate' : 'reactivate' }} {{ $counselor->first_name }} {{ $counselor->last_name }}?{{ $counselor->is_active ? ' This counselor will immediately lose access to the portal.' : '' }}"
+                                                  data-confirm-message="Enter your current password to {{ $counselor->is_active ? 'deactivate' : 'reactivate' }} {{ $counselor->first_name }} {{ $counselor->last_name }}."
                                                   data-confirm-button="{{ $counselor->is_active ? 'Deactivate' : 'Reactivate' }}">
                                                 @csrf
                                                 @method('PATCH')
@@ -343,8 +351,11 @@
                 @endphp
                 <x-modal name="edit-account-{{ $counselor->id }}" :show="$isThisCounselorOld && $errors->hasAny(['first_name', 'last_name', 'email', 'department_id', 'department_ids'])" focusable maxWidth="lg">
                     <form method="POST" action="{{ route('manage.accounts.update', $counselor) }}" class="p-6 sm:p-8"
+                          data-confirm-password
+                          data-confirm-action="accounts.update"
                           data-confirm="edit"
-                          data-confirm-title="Edit Counselor Account">
+                          data-confirm-title="Update Counselor Account"
+                          data-confirm-message="Enter your current password to save counselor account and school assignment changes.">
                         @csrf
                         @method('PUT')
                         <input type="hidden" name="_account_form_context" value="edit_{{ $counselor->id }}">

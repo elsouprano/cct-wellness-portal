@@ -46,7 +46,9 @@ class AcademicYearPromotionConfirmationTest extends TestCase
     public function test_setting_active_academic_year_fails_without_confirmed_parameter(): void
     {
         $response = $this->actingAs($this->admin)
-            ->patch(route('institution.academic-years.set-current', $this->futureYear->id), []);
+            ->patch(route('institution.academic-years.set-current', $this->futureYear->id), [
+                'confirm_password' => 'password',
+            ]);
 
         $response->assertSessionHasErrors('confirmed');
         $this->assertTrue($this->activeYear->fresh()->is_current);
@@ -85,6 +87,7 @@ class AcademicYearPromotionConfirmationTest extends TestCase
         $response = $this->actingAs($this->admin)
             ->patch(route('institution.academic-years.set-current', $this->futureYear->id), [
                 'confirmed' => '1',
+                'confirm_password' => 'password',
             ]);
 
         $response->assertRedirect(route('institution.index'));
@@ -93,17 +96,18 @@ class AcademicYearPromotionConfirmationTest extends TestCase
         $this->assertFalse($this->activeYear->fresh()->is_current);
         $this->assertTrue($this->futureYear->fresh()->is_current);
 
-        // 1st promoted to 2nd, section cleared
-        $this->assertEquals('2nd', $student1st->fresh()->year_level);
-        $this->assertEmpty($student1st->fresh()->section);
+        // Year levels and sections are preserved; students are flagged for confirmation on next login
+        $this->assertEquals('1st', $student1st->fresh()->year_level);
+        $this->assertEquals('1-A', $student1st->fresh()->section);
+        $this->assertTrue((bool) $student1st->fresh()->needs_section_confirmation);
 
-        // 3rd promoted to 4th, section cleared
-        $this->assertEquals('4th', $student3rd->fresh()->year_level);
-        $this->assertEmpty($student3rd->fresh()->section);
+        $this->assertEquals('3rd', $student3rd->fresh()->year_level);
+        $this->assertEquals('3-B', $student3rd->fresh()->section);
+        $this->assertTrue((bool) $student3rd->fresh()->needs_section_confirmation);
 
-        // 4th remains in 4th year, section intact
         $this->assertEquals('4th', $student4th->fresh()->year_level);
         $this->assertEquals('4-A', $student4th->fresh()->section);
+        $this->assertTrue((bool) $student4th->fresh()->needs_section_confirmation);
     }
 
     public function test_cannot_set_past_academic_year_active_even_with_confirmation(): void
@@ -111,6 +115,7 @@ class AcademicYearPromotionConfirmationTest extends TestCase
         $response = $this->actingAs($this->admin)
             ->patch(route('institution.academic-years.set-current', $this->pastYear->id), [
                 'confirmed' => '1',
+                'confirm_password' => 'password',
             ]);
 
         $response->assertSessionHasErrors('error');
@@ -139,9 +144,8 @@ class AcademicYearPromotionConfirmationTest extends TestCase
         $response = $this->actingAs($this->admin)->get(route('institution.index'));
         $response->assertStatus(200);
 
-        // Check for promotion modal live count rendering
-        $response->assertSee('2 active students');
-        $response->assertSee('1 4th-year students');
+        $response->assertSee('Existing student year levels, sections, and irregular status will be preserved.');
+        $response->assertDontSee('All active students will move up one year level');
         $response->assertSee('No student changes until this year is set active.');
     }
 }

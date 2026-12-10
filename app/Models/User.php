@@ -41,6 +41,8 @@ class User extends Authenticatable implements MustVerifyEmail
         'email',
         'password',
         'year_level',
+        'is_irregular',
+        'inventory_year_level',
         'profile_picture_path',
         'program_id',
         'department_id',
@@ -48,6 +50,7 @@ class User extends Authenticatable implements MustVerifyEmail
         'deactivated_at',
         'deactivated_by',
         'needs_section_confirmation',
+        'confirmed_academic_year_id',
     ];
 
     public function deactivatedBy()
@@ -68,6 +71,35 @@ class User extends Authenticatable implements MustVerifyEmail
     public function assignedDepartments()
     {
         return $this->belongsToMany(Department::class, 'counselor_departments');
+    }
+
+    public function confirmedAcademicYear()
+    {
+        return $this->belongsTo(AcademicYear::class, 'confirmed_academic_year_id');
+    }
+
+    public function getAssignedInventoryYearLevel(): ?string
+    {
+        return $this->inventory_year_level ?: $this->year_level;
+    }
+
+    public function needsAcademicYearConfirmation(?AcademicYear $currentYear = null): bool
+    {
+        if ($this->role !== 'student') {
+            return false;
+        }
+
+        if ($this->needs_section_confirmation) {
+            return true;
+        }
+
+        $currentYear ??= AcademicYear::where('is_current', true)->first();
+        if (! $currentYear) {
+            return false;
+        }
+
+        return $this->confirmed_academic_year_id !== null
+            && (int) $this->confirmed_academic_year_id !== (int) $currentYear->id;
     }
 
     public function studentInformationSheets()
@@ -134,8 +166,10 @@ class User extends Authenticatable implements MustVerifyEmail
             'department_id' => 'integer',
             'is_paying_student' => 'boolean',
             'is_active' => 'boolean',
+            'is_irregular' => 'boolean',
             'deactivated_at' => 'datetime',
             'needs_section_confirmation' => 'boolean',
+            'confirmed_academic_year_id' => 'integer',
         ];
     }
 
@@ -378,17 +412,40 @@ class User extends Authenticatable implements MustVerifyEmail
     public function getAvatarUrlAttribute(): string
     {
         if ($this->profile_picture_path) {
-            return Storage::url($this->profile_picture_path);
+            $uploadsDisk = \App\Support\UploadsStorage::primaryDiskName();
+
+            if ($uploadsDisk === 'public') {
+                $disk = Storage::disk('public');
+                if ($disk->exists($this->profile_picture_path)) {
+                    return $disk->url($this->profile_picture_path);
+                }
+
+                if (\App\Support\UploadsStorage::fallbackDiskName($uploadsDisk) === null) {
+                    return $this->defaultAvatarDataUri();
+                }
+            }
+
+            $version = substr(sha1((string) $this->profile_picture_path), 0, 12);
+
+            return route('avatars.show', ['user' => $this, 'v' => $version]);
         }
 
-        $initials = strtoupper(substr($this->first_name, 0, 1).substr($this->last_name, 0, 1));
+        return $this->defaultAvatarDataUri();
+    }
 
-        $svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    public function defaultAvatarSvg(): string
+    {
+        $initials = strtoupper(substr((string) $this->first_name, 0, 1).substr((string) $this->last_name, 0, 1));
+
+        return '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
             <rect width="100" height="100" fill="#4f7c68" />
             <text x="50" y="50" font-family="sans-serif" font-size="40" font-weight="bold" fill="#ffffff" dominant-baseline="central" text-anchor="middle">'.htmlspecialchars($initials).'</text>
         </svg>';
+    }
 
-        return 'data:image/svg+xml;base64,'.base64_encode($svg);
+    public function defaultAvatarDataUri(): string
+    {
+        return 'data:image/svg+xml;base64,'.base64_encode($this->defaultAvatarSvg());
     }
 
     public function discardUnfinishedDraft(): int

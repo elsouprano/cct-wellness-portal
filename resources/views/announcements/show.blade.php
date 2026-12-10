@@ -8,7 +8,7 @@
             <h2 class="font-heading font-semibold text-base sm:text-xl text-foreground leading-tight">
                 <a href="{{ route('announcements.index') }}" class="inline-flex items-center min-h-[44px] text-foreground/60 hover:text-primary transition-colors">&larr; Back to Announcements</a>
             </h2>
-            @if($isStaff)
+            @if($isStaff && auth()->user()->can('update', $announcement))
                 <a href="{{ route('announcements.edit', $announcement) }}" class="btn-secondary flex items-center gap-2 text-sm">
                     Edit Announcement
                 </a>
@@ -45,7 +45,7 @@
                 @if($announcement->attachment_path)
                     <div class="mt-8 sm:mt-10 pt-6 border-t border-border">
                         <h3 class="text-sm font-semibold text-foreground uppercase tracking-wider mb-4">Attachments</h3>
-                        <a href="{{ Storage::url($announcement->attachment_path) }}" target="_blank" class="inline-flex items-center gap-3 min-h-[48px] max-w-full px-4 py-3 bg-muted border border-border rounded-xl hover:bg-muted/80 hover:border-primary/30 transition-all group">
+                        <a href="{{ route('announcements.attachment', $announcement) }}" class="inline-flex items-center gap-3 min-h-[48px] max-w-full px-4 py-3 bg-muted border border-border rounded-xl hover:bg-muted/80 hover:border-primary/30 transition-all group">
                             <div class="bg-white p-2 rounded-lg shadow-xs group-hover:shadow text-primary shrink-0">
                                 <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" fill="currentColor" viewBox="0 0 256 256"><path d="M213.66,82.34l-56-56A8,8,0,0,0,152,24H56A16,16,0,0,0,40,40V216a16,16,0,0,0,16,16H200a16,16,0,0,0,16-16V88A8,8,0,0,0,213.66,82.34ZM160,51.31,188.69,80H160ZM200,216H56V40h88V88a8,8,0,0,0,8,8h48V216ZM144,136v40a8,8,0,0,1-16,0V136a8,8,0,0,1,16,0Z"></path></svg>
                             </div>

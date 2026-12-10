@@ -40,10 +40,11 @@ class InstitutionManagementTest extends TestCase
 
         $response = $this->actingAs($admin)->patch(route('institution.academic-years.set-current', $ayNew), [
             'confirmed' => '1',
+            'confirm_password' => 'password',
         ]);
 
         $response->assertRedirect(route('institution.index'));
-        $response->assertSessionHas('status', 'Active Academic Year has been set.');
+        $response->assertSessionHas('status', 'Active Academic Year has been set to 2025-2026. Students will be prompted to confirm their academic information upon their next login.');
 
         $this->assertDatabaseHas('academic_years', [
             'id' => $ayNew->id,
@@ -69,7 +70,9 @@ class InstitutionManagementTest extends TestCase
 
         $ayActive = AcademicYear::create(['label' => '2025-2026', 'is_current' => true]);
 
-        $response = $this->actingAs($admin)->delete(route('institution.academic-years.destroy', $ayActive));
+        $response = $this->actingAs($admin)->delete(route('institution.academic-years.destroy', $ayActive), [
+            'confirm_password' => 'password',
+        ]);
 
         $response->assertRedirect(route('institution.index'));
         $response->assertSessionHasErrors('error');

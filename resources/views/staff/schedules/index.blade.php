@@ -22,11 +22,17 @@
             <div class="bg-white overflow-hidden shadow-sm rounded-2xl sm:rounded-3xl border border-border">
                 <div class="p-4 sm:p-6 text-foreground border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                     <div>
-                        <h3 class="text-lg font-heading font-semibold text-foreground">Manage Schedules</h3>
-                        <p class="text-sm text-foreground/70 mt-1">Schedules automatically archive when their closing time passes.</p>
+                        <h3 class="text-lg font-heading font-semibold text-foreground">{{ $viewArchived ? 'Closed Schedules' : 'Manage Schedules' }}</h3>
+                        <p class="text-sm text-foreground/70 mt-1">
+                            @if($viewArchived)
+                                These assessment schedules have reached their closing date and are no longer accepting submissions.
+                            @else
+                                Schedules automatically move to Closed Schedules when their closing time passes.
+                            @endif
+                        </p>
                     </div>
 
-                    <!-- Segmented Active / Archived Filter Tabs -->
+                    <!-- Segmented Active / Closed Filter Tabs -->
                     <div class="grid grid-cols-2 sm:inline-flex items-center p-1 bg-muted/60 rounded-xl border border-border">
                         <a href="{{ route('schedules.index') }}"
                            class="min-h-[44px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-lg transition-all {{ !$viewArchived ? 'bg-white text-foreground shadow-2xs font-bold' : 'text-foreground/60 hover:text-foreground' }}">
@@ -34,7 +40,7 @@
                         </a>
                         <a href="{{ route('schedules.index', ['archived' => 1]) }}"
                            class="min-h-[44px] inline-flex items-center justify-center px-4 py-2 text-xs font-semibold rounded-lg transition-all {{ $viewArchived ? 'bg-white text-foreground shadow-2xs font-bold' : 'text-foreground/60 hover:text-foreground' }}">
-                            Archived ({{ $archivedCount }})
+                            Closed ({{ $archivedCount }})
                         </a>
                     </div>
                 </div>
@@ -45,7 +51,7 @@
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
                         @if($viewArchived)
-                            No archived schedules found.
+                            No closed schedules found.
                         @else
                             No active schedules found. Students will not be able to access the assessment.
                         @endif
@@ -85,7 +91,7 @@
                                             </span>
                                         @else
                                             <span class="inline-flex items-center text-xs font-semibold text-foreground/65 bg-muted px-2.5 py-1 rounded-full border border-border">
-                                                Archived
+                                                Closed
                                             </span>
                                         @endif
                                     </span>
@@ -166,7 +172,7 @@
                                             @else
                                                 <span class="inline-flex items-center text-xs font-medium text-foreground/60">
                                                     <span class="w-2 h-2 rounded-full bg-gray-400 inline-block mr-1.5"></span>
-                                                    Archived
+                                                    Closed
                                                 </span>
                                             @endif
                                         </td>

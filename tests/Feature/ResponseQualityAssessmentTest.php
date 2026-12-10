@@ -467,10 +467,13 @@ class ResponseQualityAssessmentTest extends TestCase
                 2 => 70.0, // straightline
                 3 => 40.0, // contradiction
             ],
+            'confirm_password' => 'password',
         ])->assertRedirect();
 
         // Reset to established defaults
-        $response = $this->actingAs($admin)->post(route('flag-settings.reset'));
+        $response = $this->actingAs($admin)->post(route('flag-settings.reset'), [
+            'confirm_password' => 'password',
+        ]);
         $response->assertRedirect(route('flag-settings.index'));
 
         // Verify DB values are back to defaults
@@ -537,10 +540,8 @@ class ResponseQualityAssessmentTest extends TestCase
         $response = $this->actingAs($admin)->get(route('staff.inventory.index', ['academic_year' => '2026-2027']));
         $response->assertOk();
         $response->assertSee('Assessed Submissions');
-        $response->assertSee('Acceptable Quality');
-        $response->assertSee('Flagged for Review');
-        $response->assertSee('Acceptable');
-        $response->assertSee('For Review');
+        $response->assertSee('No Quality Flags Detected');
+        $response->assertSee('Needs Quality Review');
 
         // Test filter by quality_classification = FOR REVIEW
         $filterResponse = $this->actingAs($admin)->get(route('staff.inventory.index', [
@@ -581,7 +582,7 @@ class ResponseQualityAssessmentTest extends TestCase
         $response = $this->actingAs($admin)->get(route('staff.inventory.show', $submission));
         $response->assertOk();
         $response->assertSee('Response Quality Assessment');
-        $response->assertSee('FOR REVIEW');
+        $response->assertSee('Needs Quality Review');
         $response->assertSee('Original Student Responses');
         $response->assertSee('DASS21 Question prompt 1');
     }

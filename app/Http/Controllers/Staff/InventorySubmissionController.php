@@ -75,8 +75,13 @@ class InventorySubmissionController extends Controller
 
         // Filters
         if ($request->filled('year_level')) {
-            $query->whereHas('user', function($q) use ($request) {
-                $q->where('year_level', $request->year_level);
+            $requestedYearLevel = $request->year_level;
+            $query->where(function ($q) use ($requestedYearLevel) {
+                $q->where('inventory_submissions.year_level', $requestedYearLevel)
+                    ->orWhere(function ($legacy) use ($requestedYearLevel) {
+                        $legacy->whereNull('inventory_submissions.year_level')
+                            ->whereHas('user', fn ($u) => $u->where('year_level', $requestedYearLevel));
+                    });
             });
         }
         if ($request->filled('program')) {
@@ -204,7 +209,7 @@ class InventorySubmissionController extends Controller
         
         $academicYear = \App\Models\AcademicYear::where('label', $submission->academic_year)->first();
         $responseCategoryNames = $submission->responses->pluck('category')->unique()->filter()->values()->all();
-        $studentYearLevel = $submission->user?->year_level;
+        $studentYearLevel = $submission->year_level ?: $submission->user?->year_level;
 
         $categories = collect();
         if ($academicYear && ! empty($responseCategoryNames)) {
@@ -381,7 +386,7 @@ class InventorySubmissionController extends Controller
 
         if ($categories->isEmpty()) {
             $categoriesQuery = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'interpretationRanges'])
-                ->forYearLevel($submission->user?->year_level ?? '3rd', $academicYear?->id)
+                ->forYearLevel($submission->year_level ?? $submission->user?->year_level ?? '3rd', $academicYear?->id)
                 ->orderBy('display_order');
 
             $categories = $academicYear

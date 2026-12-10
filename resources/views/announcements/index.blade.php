@@ -84,7 +84,7 @@
                         </div>
                     </div>
 
-                    @if($isStaff)
+                    @if($isStaff && auth()->user()->can('update', $announcement))
                         <div class="flex flex-row md:flex-col gap-2 shrink-0 w-full md:w-auto mt-2 md:mt-0">
                             @if($announcement->published_at !== null)
                                 <a href="{{ route('announcements.edit', $announcement) }}" class="btn-primary text-sm px-4 py-2 text-center w-full">Edit</a>

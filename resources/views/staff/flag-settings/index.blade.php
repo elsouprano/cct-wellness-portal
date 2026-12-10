@@ -7,12 +7,12 @@
                     {{ __('Flag Settings') }}
                 </h2>
                 <p class="text-xs text-foreground/60 mt-0.5">
-                    Configure response quality detection baselines and review parameters.
+                    Configure automated response-quality checks and review thresholds (these checks are not psychological diagnoses).
                 </p>
             </div>
             <div class="inline-flex items-center gap-2 text-xs font-semibold text-emerald-700 shrink-0">
                 <span class="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                Automatic Engine Active
+                Automatic Response Checking Active
             </div>
         </div>
     </x-slot>
@@ -40,7 +40,7 @@
                         </svg>
                     </div>
                     <p class="text-xs text-foreground/75 leading-relaxed">
-                        Submissions are automatically evaluated using deterministic rules upon completion. The engine operates using established psychological assessment baselines.
+                        Submissions are automatically evaluated using automated checking rules upon completion. These checks look for unusual response patterns—not a psychological diagnosis.
                     </p>
                 </div>
                 <button type="button" 
@@ -50,15 +50,15 @@
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
                     </svg>
-                    Customize Thresholds
+                    Adjust Checking Settings
                 </button>
             </div>
 
-            <!-- Active Detection Methods (3 Cards in One Row on xl) -->
+            <!-- Active Response Checks (3 Cards in One Row on xl) -->
             <div>
                 <div class="flex items-center justify-between mb-3 px-1">
-                    <h3 class="text-xs font-bold uppercase tracking-wider text-foreground/60">Active Detection Methods</h3>
-                    <span class="text-xs text-foreground/50">Deterministic psychological evaluation rules</span>
+                    <h3 class="text-xs font-bold uppercase tracking-wider text-foreground/60">Active Response Checks</h3>
+                    <span class="text-xs text-foreground/50">Automated response-quality checks (not a psychological diagnosis)</span>
                 </div>
 
                 <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6 items-stretch">
@@ -85,7 +85,7 @@
 
                             <div class="mt-6 pt-4 border-t border-border/60 flex items-center justify-between bg-muted/20 -mx-6 -mb-6 px-6 py-4 rounded-b-2xl">
                                 <div>
-                                    <span class="block text-xs font-semibold text-foreground/50 uppercase tracking-wider">Baseline Value</span>
+                                    <span class="block text-xs font-semibold text-foreground/50 uppercase tracking-wider">Recommended Default</span>
                                     <span class="block text-2xl font-semibold text-primary font-mono whitespace-nowrap">
                                         {{ $currentValue }} <span class="text-base font-medium font-sans text-primary/80">{{ $method['unit'] }}</span>
                                     </span>
@@ -138,10 +138,10 @@
                             <div class="p-4 sm:p-6 border-b border-border bg-muted/20 flex items-center justify-between gap-2">
                                 <div>
                                     <h3 id="slide-over-title" class="font-heading font-bold text-base text-foreground">
-                                        Customize Thresholds
+                                        Adjust Checking Settings
                                     </h3>
                                     <p class="text-xs text-foreground/60 mt-0.5">
-                                        Standard defaults are already optimal. Customize only if institutional policy requires adjustments.
+                                        Recommended defaults are already configured. Adjust only if Guidance Office policy requires different sensitivity.
                                     </p>
                                 </div>
                                 <button type="button" 
@@ -156,7 +156,7 @@
 
                             <!-- Drawer Body: Form Fields -->
                             <div class="relative flex-1 p-6 space-y-5">
-                                <form id="flag-settings-form" method="POST" action="{{ route('flag-settings.update') }}" data-confirm="edit" data-confirm-title="Confirm Threshold Changes" class="space-y-4">
+                                <form id="flag-settings-form" method="POST" action="{{ route('flag-settings.update') }}" data-confirm-password data-confirm-action="flag_settings.update" data-confirm="edit" data-confirm-title="Confirm Threshold Changes" data-confirm-message="Enter your current password to update response quality flag thresholds." class="space-y-4">
                                     @csrf
                                     @method('PUT')
 
@@ -194,7 +194,7 @@
                                     @endforeach
                                 </form>
 
-                                <form id="reset-defaults-form" method="POST" action="{{ route('flag-settings.reset') }}" data-confirm="delete" data-confirm-title="Reset Flag Thresholds" data-confirm-message="Reset all thresholds back to the established system defaults? This cannot be undone." class="hidden">
+                                <form id="reset-defaults-form" method="POST" action="{{ route('flag-settings.reset') }}" data-confirm-password data-confirm-action="flag_settings.reset" data-confirm="delete" data-confirm-title="Reset Flag Thresholds" data-confirm-message="Enter your current password to reset all flag thresholds back to system defaults." class="hidden">
                                     @csrf
                                 </form>
                             </div>
@@ -216,7 +216,7 @@
                                     <button type="submit" 
                                             form="flag-settings-form" 
                                             class="btn-primary min-h-[44px] flex-1 sm:flex-initial text-xs py-2 px-4 shadow-xs font-bold">
-                                        Save Thresholds
+                                        Save Settings
                                     </button>
                                 </div>
                             </div>

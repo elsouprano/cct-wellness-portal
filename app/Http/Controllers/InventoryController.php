@@ -39,8 +39,10 @@ class InventoryController extends Controller
             return view('inventory.closed', ['message' => 'No current academic year configured.']);
         }
         
-        if (empty($user->year_level)) {
-            if ($user->needs_section_confirmation) {
+        $yearLevel = $user->getAssignedInventoryYearLevel();
+
+        if (empty($yearLevel)) {
+            if ($user->needsAcademicYearConfirmation($currentYear)) {
                 return redirect()->route('student.section-confirmation.show');
             }
 
@@ -48,8 +50,6 @@ class InventoryController extends Controller
                 'message' => 'Your student record does not have an assigned year level. Please contact the Guidance Office to update your record.'
             ]);
         }
-
-        $yearLevel = $user->year_level;
 
         // Check if there is an open schedule for this year level and program
         $schedule = AssessmentSchedule::getActiveForUser($user, $currentYear->id);
@@ -74,9 +74,28 @@ class InventoryController extends Controller
                     'academic_year' => $currentYear->label,
                 ],
                 [
+                    'year_level' => $yearLevel,
                     'started_at' => now(),
                 ]
             );
+
+            if (! $submission->submitted_at) {
+                if (empty($submission->year_level)) {
+                    $submission->update(['year_level' => $yearLevel]);
+                } elseif ($submission->year_level !== $yearLevel) {
+                    $hasDraftData = $submission->responses()->exists()
+                        || $submission->timings()->exists()
+                        || $submission->consent_given_at !== null;
+
+                    if (! $hasDraftData) {
+                        $submission->update(['year_level' => $yearLevel]);
+                    } else {
+                        return view('inventory.closed', [
+                            'message' => "You have an existing unfinished {$submission->year_level} Year inventory draft for {$currentYear->label}, which does not match your currently assigned {$yearLevel} Year inventory form. Your existing draft has been preserved; please contact the Guidance Office for assistance.",
+                        ]);
+                    }
+                }
+            }
         } catch (UniqueConstraintViolationException $e) {
             $submission = InventorySubmission::where('user_id', $user->id)
                 ->where('academic_year', $currentYear->label)
@@ -170,7 +189,9 @@ class InventoryController extends Controller
             return redirect()->route('inventory.index')->with('error', 'No current academic year configured.');
         }
 
-        if (empty($user->year_level)) {
+        $yearLevel = $user->getAssignedInventoryYearLevel();
+
+        if (empty($yearLevel)) {
             return redirect()->route('inventory.index');
         }
 
@@ -180,6 +201,10 @@ class InventoryController extends Controller
 
         if ($submission->submitted_at) {
             return redirect()->route('inventory.index')->with('status', 'Already submitted.');
+        }
+
+        if (! empty($submission->year_level) && $submission->year_level !== $yearLevel) {
+            return redirect()->route('inventory.index')->with('error', "Your existing unfinished {$submission->year_level} Year draft cannot be submitted under the {$yearLevel} Year inventory form. Please contact the Guidance Office.");
         }
 
         // Enforce active assessment schedule window
@@ -202,7 +227,6 @@ class InventoryController extends Controller
         ];
         
         $academicYearModel = $currentYear;
-        $yearLevel = $user->year_level;
         $categories = QuestionCategory::where('academic_year_id', $academicYearModel->id)
             ->forYearLevel($yearLevel, $academicYearModel->id)
             ->with('questionItems')
@@ -237,30 +261,17 @@ class InventoryController extends Controller
             }
 
             $now = now();
-            $responsesData = [];
-            foreach (($validated['responses'] ?? []) as $category => $items) {
-                $catModel = $categoriesByName->get($category);
-                $catItemsByNum = $catModel ? $catModel->questionItems->keyBy('item_number') : collect();
-                foreach ($items as $itemNumber => $value) {
-                    $itemModel = $catItemsByNum->get((int) $itemNumber);
-                    $normalizedVal = ($catModel && $itemModel)
-                        ? $this->normalizeResponseValue($catModel, $itemModel, $value)
-                        : (is_array($value) ? implode(', ', $value) : (string) $value);
-                    $responsesData[] = [
-                        'inventory_submission_id' => $lockedSubmission->id,
-                        'category' => $category,
-                        'item_number' => $itemNumber,
-                        'response_value' => $normalizedVal,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
-                }
-            }
-            if (!empty($responsesData)) {
+            $responsesData = $this->buildResponseUpsertRows(
+                $lockedSubmission->id,
+                $validated['responses'] ?? [],
+                $categoriesByName,
+                $now
+            );
+            if (! empty($responsesData)) {
                 InventoryResponse::upsert(
                     $responsesData,
                     ['inventory_submission_id', 'category', 'item_number'],
-                    ['response_value', 'updated_at']
+                    ['response_value', 'question_prompt', 'prompt_is_reconstructed', 'updated_at']
                 );
             }
 
@@ -322,7 +333,9 @@ class InventoryController extends Controller
             return response()->json(['message' => 'No academic year configured'], 400);
         }
 
-        if (empty($user->year_level)) {
+        $assignedYearLevel = $user->getAssignedInventoryYearLevel();
+
+        if (empty($assignedYearLevel)) {
             return response()->json(['message' => 'No year level assigned to your record.'], 400);
         }
 
@@ -340,16 +353,27 @@ class InventoryController extends Controller
             return response()->json(['message' => 'Invalid or completed submission'], 400);
         }
 
+        if (empty($submission->year_level)) {
+            $submission->update(['year_level' => $assignedYearLevel]);
+        } elseif ($submission->year_level !== $assignedYearLevel) {
+            return response()->json([
+                'message' => "Existing unfinished {$submission->year_level} Year draft does not match your assigned {$assignedYearLevel} Year inventory form.",
+            ], 409);
+        }
+
         $category = $request->input('category');
 
         if ($category === 'student_information_sheet') {
             $validated = $request->validate(
-                StudentInformationSheetSchema::validationRules(),
+                StudentInformationSheetSchema::validationRules($user),
                 StudentInformationSheetSchema::validationMessages(),
                 StudentInformationSheetSchema::validationAttributes()
             );
 
             $sisPayload = $validated['sis'];
+            if ($user->is_irregular && empty($sisPayload['section'])) {
+                $sisPayload['section'] = 'N/A (Irregular)';
+            }
             $sisPayload['full_name'] = trim(implode(' ', array_filter([
                 $user->last_name ? $user->last_name . ',' : null,
                 $user->first_name,
@@ -363,7 +387,7 @@ class InventoryController extends Controller
                     'city' => $sisPayload['city'] ?? null,
                     'province' => $sisPayload['province'] ?? null,
                     'birthdate' => $sisPayload['birthdate'] ?? null,
-                    'section' => $sisPayload['section'] ?? null,
+                    'section' => $user->is_irregular ? null : ($sisPayload['section'] ?? null),
                 ], static fn ($v) => $v !== null && $v !== '');
 
                 // Preserve one-time gender lock if student already has gender recorded
@@ -417,7 +441,7 @@ class InventoryController extends Controller
             return response()->json(['success' => true]);
         }
         
-        $yearLevel = $user->year_level;
+        $yearLevel = $user->getAssignedInventoryYearLevel();
         $catModel = QuestionCategory::where('academic_year_id', $currentYear->id)
             ->forYearLevel($yearLevel, $currentYear->id)
             ->where('name', $category)
@@ -441,27 +465,17 @@ class InventoryController extends Controller
         DB::transaction(function () use ($validated, $submission, $category, $catModel) {
             $now = now();
             if (isset($validated['responses'][$category])) {
-                $catItemsByNum = $catModel->questionItems->keyBy('item_number');
-                $responsesData = [];
-                foreach ($validated['responses'][$category] as $itemNumber => $value) {
-                    $itemModel = $catItemsByNum->get((int) $itemNumber);
-                    $normalizedVal = $itemModel
-                        ? $this->normalizeResponseValue($catModel, $itemModel, $value)
-                        : (is_array($value) ? implode(', ', $value) : (string) $value);
-                    $responsesData[] = [
-                        'inventory_submission_id' => $submission->id,
-                        'category' => $category,
-                        'item_number' => $itemNumber,
-                        'response_value' => $normalizedVal,
-                        'created_at' => $now,
-                        'updated_at' => $now,
-                    ];
-                }
-                if (!empty($responsesData)) {
+                $responsesData = $this->buildResponseUpsertRows(
+                    $submission->id,
+                    [$category => $validated['responses'][$category]],
+                    collect([$category => $catModel]),
+                    $now
+                );
+                if (! empty($responsesData)) {
                     InventoryResponse::upsert(
                         $responsesData,
                         ['inventory_submission_id', 'category', 'item_number'],
-                        ['response_value', 'updated_at']
+                        ['response_value', 'question_prompt', 'prompt_is_reconstructed', 'updated_at']
                     );
                 }
             }
@@ -519,12 +533,13 @@ class InventoryController extends Controller
             
         $academicYearModel = AcademicYear::where('label', $submission->academic_year)->first();
         $responseCategories = $submission->responses->pluck('category')->unique()->filter()->values();
-        
+        $submissionYearLevel = $submission->year_level;
+
         $inventoryConfig = collect();
         if ($academicYearModel && $responseCategories->isNotEmpty()) {
-            if (! empty($user->year_level)) {
+            if (! empty($submissionYearLevel)) {
                 $inventoryConfig = QuestionCategory::where('academic_year_id', $academicYearModel->id)
-                    ->forYearLevel($user->year_level, $academicYearModel->id)
+                    ->forYearLevel($submissionYearLevel, $academicYearModel->id)
                     ->whereIn('name', $responseCategories)
                     ->with(['questionItems.subcategory'])
                     ->orderBy('display_order')
@@ -546,9 +561,9 @@ class InventoryController extends Controller
             }
         }
 
-        if ($inventoryConfig->isEmpty() && $academicYearModel && !empty($user->year_level)) {
+        if ($inventoryConfig->isEmpty() && $academicYearModel && ! empty($submissionYearLevel)) {
             $inventoryConfig = QuestionCategory::where('academic_year_id', $academicYearModel->id)
-                ->forYearLevel($user->year_level, $academicYearModel->id)
+                ->forYearLevel($submissionYearLevel, $academicYearModel->id)
                 ->with(['questionItems.subcategory'])
                 ->orderBy('display_order')
                 ->get();
@@ -740,5 +755,48 @@ class InventoryController extends Controller
         $tokens = $this->parseMultiSelectTokens($value, $allowed) ?? [];
 
         return implode(', ', $tokens);
+    }
+
+    /**
+     * Build upsert payload rows while preserving any previously captured prompt snapshots.
+     */
+    private function buildResponseUpsertRows(
+        int $submissionId,
+        array $categoryResponses,
+        \Illuminate\Support\Collection $categoriesByName,
+        \Carbon\CarbonInterface $now
+    ): array {
+        $existingByKey = InventoryResponse::where('inventory_submission_id', $submissionId)
+            ->get(['category', 'item_number', 'question_prompt', 'prompt_is_reconstructed'])
+            ->keyBy(fn (InventoryResponse $row) => "{$row->category}:{$row->item_number}");
+
+        $responsesData = [];
+        foreach ($categoryResponses as $category => $items) {
+            $catModel = $categoriesByName->get($category);
+            $catItemsByNum = $catModel ? $catModel->questionItems->keyBy('item_number') : collect();
+
+            foreach ($items as $itemNumber => $value) {
+                $itemModel = $catItemsByNum->get((int) $itemNumber);
+                $normalizedVal = ($catModel && $itemModel)
+                    ? $this->normalizeResponseValue($catModel, $itemModel, $value)
+                    : (is_array($value) ? implode(', ', $value) : (string) $value);
+
+                $existing = $existingByKey->get("{$category}:{$itemNumber}");
+                $hasExistingSnapshot = $existing && filled($existing->question_prompt);
+
+                $responsesData[] = [
+                    'inventory_submission_id' => $submissionId,
+                    'category' => $category,
+                    'item_number' => $itemNumber,
+                    'response_value' => $normalizedVal,
+                    'question_prompt' => $hasExistingSnapshot ? $existing->question_prompt : $itemModel?->prompt,
+                    'prompt_is_reconstructed' => $hasExistingSnapshot ? (bool) $existing->prompt_is_reconstructed : false,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+        }
+
+        return $responsesData;
     }
 }

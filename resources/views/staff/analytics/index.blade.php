@@ -4,10 +4,15 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div>
                 <h2 class="text-2xl font-bold text-foreground">Analytics Dashboard</h2>
-                <p class="text-foreground/60 text-sm mt-1">Population-level insights across all submitted inventories.</p>
+                <p class="text-foreground/60 text-sm mt-1">Summary of submitted Student Individual Inventories for counseling reference (not individual diagnoses).</p>
             </div>
             
-            <a href="{{ route('analytics.export', request()->query()) }}" class="btn-primary flex items-center justify-center gap-2 w-full sm:w-auto shrink-0">
+            <a href="{{ route('analytics.export', request()->query()) }}"
+               data-confirm-password
+               data-confirm-action="analytics.export_csv"
+               data-confirm-title="Export Analytics Report"
+               data-confirm-message="Enter your current password to export the analytics CSV report."
+               class="btn-primary flex items-center justify-center gap-2 w-full sm:w-auto shrink-0">
                 <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" class="size-5">
                   <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 0 0 5.25 21h13.5A2.25 2.25 0 0 0 21 18.75V16.5M16.5 12 12 16.5m0 0L7.5 12m4.5 4.5V3" />
                 </svg>
@@ -109,7 +114,7 @@
 
         <!-- Chart 4: Flags -->
         <div class="bg-white rounded-2xl border border-border p-6 shadow-sm">
-            <h3 class="text-lg font-bold text-foreground mb-4">Flag Rate Breakdown</h3>
+            <h3 class="text-lg font-bold text-foreground mb-4">Response-Quality Flag Breakdown</h3>
             <div class="relative h-72">
                 <canvas id="flagChart"></canvas>
             </div>

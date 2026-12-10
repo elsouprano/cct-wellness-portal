@@ -85,7 +85,7 @@ class StudentProfilesRedesignToolbarTest extends TestCase
         $response->assertSee('tabular-nums');
 
         // Plain text submission status with 8px dot
-        $response->assertSee('Pending');
+        $response->assertSee('Not Yet Submitted');
         $response->assertSee('w-2 h-2 rounded-full bg-amber-500', false);
     }
 }

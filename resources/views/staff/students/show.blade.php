@@ -14,7 +14,12 @@
 
             <div class="flex flex-wrap items-center gap-2 shrink-0">
                 @if($latestSubmission)
-                    <a href="{{ route('staff.inventory.export', $latestSubmission) }}" target="_blank" class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2">
+                    <a href="{{ route('staff.inventory.export', $latestSubmission) }}"
+                       data-confirm-password
+                       data-confirm-action="inventory.export_pdf"
+                       data-confirm-title="Export Student Inventory PDF"
+                       data-confirm-message="Enter your current password to download this student's confidential inventory report."
+                       target="_blank" class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2">
                         <x-icon name="arrow-down-tray" class="w-4 h-4" />
                         <span>Export as PDF</span>
                     </a>
@@ -22,26 +27,28 @@
                 @if(auth()->user()->isAdmin())
                     @if($student->is_active)
                         <form action="{{ route('staff.students.archive', $student) }}" method="POST" class="inline"
+                              data-confirm-password
+                              data-confirm-action="students.archive"
                               data-confirm="delete"
-                              data-confirm-title="Archive Student"
-                              data-confirm-message="Are you sure you want to archive this student? They will be removed from the active student directory."
-                              data-confirm-button="Archive Student">
+                              data-confirm-title="Deactivate Account"
+                              data-confirm-message="Enter your current password to deactivate this student account. Deactivating this account prevents the student from signing in. Their existing profile and historical inventory records are retained."
+                              data-confirm-button="Deactivate Account">
                             @csrf
                             @method('PATCH')
                             <button type="submit" class="inline-flex items-center justify-center min-h-[40px] px-4 py-2 bg-destructive text-white text-xs sm:text-sm font-semibold rounded-token-md shadow-2xs hover:bg-destructive/90 transition-colors cursor-pointer">
-                                Archive Student
+                                Deactivate Account
                             </button>
                         </form>
                     @else
                         <form action="{{ route('staff.students.unarchive', $student) }}" method="POST" class="inline"
                               data-confirm="save"
-                              data-confirm-title="Unarchive Student"
-                              data-confirm-message="Are you sure you want to unarchive this student and restore them to the active student directory?"
-                              data-confirm-button="Unarchive Student">
+                              data-confirm-title="Reactivate Account"
+                              data-confirm-message="Are you sure you want to reactivate this student account? They will be able to sign in again and appear in the active student directory."
+                              data-confirm-button="Reactivate Account">
                             @csrf
                             @method('PATCH')
                             <button type="submit" class="inline-flex items-center justify-center min-h-[40px] px-4 py-2 bg-success text-white text-xs sm:text-sm font-semibold rounded-token-md shadow-2xs hover:opacity-90 transition-colors cursor-pointer">
-                                Unarchive Student
+                                Reactivate Account
                             </button>
                         </form>
                     @endif
@@ -84,11 +91,15 @@
                                 <h2 class="text-lg sm:text-xl font-heading font-bold text-foreground break-words">{{ $student->first_name }} {{ $student->middle_initial }} {{ $student->last_name }}</h2>
 
                                 <x-badge :variant="$student->is_active ? 'success' : 'danger'" :icon="$student->is_active ? 'check-circle' : 'archive-box'">
-                                    {{ $student->is_active ? 'Active' : 'Archived' }}
+                                    {{ $student->is_active ? 'Active' : 'Account Deactivated' }}
                                 </x-badge>
 
                                 <x-badge :variant="$student->year_level_confirmed ? 'primary' : 'warning'" :icon="$student->year_level_confirmed ? 'check' : 'clock'">
-                                    {{ $student->year_level_confirmed ? 'Confirmed' : 'Pending' }}
+                                    {{ $student->year_level_confirmed ? 'Confirmed' : 'Awaiting Student Confirmation' }}
+                                </x-badge>
+
+                                <x-badge :variant="$student->is_irregular ? 'warning' : 'neutral'">
+                                    {{ $student->is_irregular ? 'Irregular' : 'Regular' }}
                                 </x-badge>
                             </div>
                             <div class="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs sm:text-sm text-foreground/80 mt-0.5 tabular-nums">
@@ -141,9 +152,16 @@
                         <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Year Level</p>
                         <p class="text-sm font-bold text-foreground">{{ $student->year_level ? (str_contains(strtolower($student->year_level), 'year') ? $student->year_level : $student->year_level . ' Year') : 'N/A' }}</p>
                     </div>
+                    @php $assignedInventoryYear = $student->getAssignedInventoryYearLevel(); @endphp
+                    @if($student->is_irregular && $assignedInventoryYear && $assignedInventoryYear !== $student->year_level)
+                        <div>
+                            <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Assigned Inventory</p>
+                            <p class="text-sm font-bold text-primary">{{ $assignedInventoryYear }} Year Form</p>
+                        </div>
+                    @endif
                     <div>
                         <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Section</p>
-                        <p class="text-sm font-bold text-foreground">{{ $student->section ?? 'N/A' }}</p>
+                        <p class="text-sm font-bold text-foreground">{{ $student->section ?? ($student->is_irregular ? 'None (Irregular)' : 'N/A') }}</p>
                     </div>
                     <div>
                         <p class="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Contact Number</p>
@@ -340,7 +358,7 @@
                         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                             <div class="flex flex-wrap items-center gap-2.5">
                                 <x-badge :variant="$isForReview ? 'warning' : 'success'" :icon="$isForReview ? 'exclamation-triangle' : 'check-circle'">
-                                    RESPONSE QUALITY: {{ $isForReview ? 'FOR REVIEW' : 'ACCEPTABLE' }}
+                                    RESPONSE QUALITY: {{ $isForReview ? 'Needs Quality Review' : 'No Quality Flags Detected' }}
                                 </x-badge>
                                 @if($isForReview)
                                     <span class="text-xs sm:text-sm font-semibold text-warning-foreground">

@@ -36,7 +36,9 @@ class AccountManagementVerificationTest extends TestCase
         $response->assertStatus(200);
 
         // 4. Test Deactivating Counselor
-        $response = $this->actingAs($admin)->patch("/manage/accounts/{$counselor->id}/toggle-status");
+        $response = $this->actingAs($admin)->patch("/manage/accounts/{$counselor->id}/toggle-status", [
+            'confirm_password' => 'password',
+        ]);
         $response->assertRedirect(route('manage.accounts.index'));
         
         $this->assertDatabaseHas('users', [
@@ -59,7 +61,9 @@ class AccountManagementVerificationTest extends TestCase
         $this->assertGuest();
 
         // 6. Test Reactivating Counselor
-        $response = $this->actingAs($admin)->patch("/manage/accounts/{$counselor->id}/toggle-status");
+        $response = $this->actingAs($admin)->patch("/manage/accounts/{$counselor->id}/toggle-status", [
+            'confirm_password' => 'password',
+        ]);
         
         $this->assertDatabaseHas('users', [
             'id' => $counselor->id,

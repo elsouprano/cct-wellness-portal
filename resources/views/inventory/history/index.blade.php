@@ -20,12 +20,12 @@
             :stack-mobile="true"
             :empty="$submissions->isEmpty()"
             empty-title="No assessments submitted yet"
-            empty-message="Completed psychological inventories will appear here once submitted."
+            empty-message="Your completed Student Individual Inventory records will appear here once submitted."
         >
             <thead class="bg-muted/60">
                 <tr>
                     <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Academic Year</th>
-                    <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Year Level</th>
+                    <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Inventory Form Year</th>
                     <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Date Submitted</th>
                     <th scope="col" class="px-6 py-3.5 text-left text-xs font-semibold text-muted-foreground uppercase tracking-wider">Status</th>
                     <th scope="col" class="px-6 py-3.5 text-right text-xs font-semibold text-muted-foreground uppercase tracking-wider">Actions</th>
@@ -42,8 +42,11 @@
                         <td data-label="Academic Year" class="px-6 py-4 whitespace-nowrap">
                             <span class="text-sm font-semibold text-foreground">{{ $submission->academic_year }} Academic Year</span>
                         </td>
+                        @php
+                            $displayYearLevel = $submission->year_level ?: auth()->user()->year_level;
+                        @endphp
                         <td data-label="Year Level" class="px-6 py-4 whitespace-nowrap text-sm text-foreground/80">
-                            {{ auth()->user()->year_level ? auth()->user()->year_level . ' Year' : '—' }}
+                            {{ $displayYearLevel ? (str_contains(strtolower($displayYearLevel), 'year') ? $displayYearLevel : $displayYearLevel . ' Year') : '—' }}
                         </td>
                         <td data-label="Date Submitted" class="px-6 py-4 whitespace-nowrap text-sm text-muted-foreground">
                             {{ $submission->submitted_at->format('F j, Y \a\t g:i A') }}
@@ -51,7 +54,7 @@
                         <td data-label="Status" class="px-6 py-4 whitespace-nowrap">
                             <span class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-token-sm text-xs font-semibold bg-secondary/10 text-secondary border border-secondary/25">
                                 <x-icon name="check" class="w-3.5 h-3.5" />
-                                Submitted
+                                Completed and Submitted
                             </span>
                         </td>
                         <td data-label="Actions" class="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">

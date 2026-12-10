@@ -1,5 +1,5 @@
 @php
-    $pageTitle = $isCounselorView ? 'My activity' : 'Activity Logs';
+    $pageTitle = $isCounselorView ? 'My Activity' : 'Activity Logs';
     $formAction = $isCounselorView ? route('my-activity.index') : route('activity-logs.index');
     $groupedLogs = $logs->getCollection()->groupBy(fn ($item) => $item->day_group_label);
 

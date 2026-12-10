@@ -40,34 +40,46 @@ class ProfileController extends Controller
 
         $oldPicturePath = null;
         $newPicturePath = null;
+        $uploadsDiskName = \App\Support\UploadsStorage::primaryDiskName();
+        $uploadsDisk = \Illuminate\Support\Facades\Storage::disk($uploadsDiskName);
 
         if ($request->hasFile('profile_picture')) {
             $file = $request->file('profile_picture');
             $oldPicturePath = $user->profile_picture_path;
 
             $extension = $file->extension() ?: 'jpg';
-            $filename = 'profile_' . $user->id . '_' . time() . '.' . $extension;
-            $path = $file->storeAs('profile-pictures', $filename, 'public');
-            $newPicturePath = $path;
+            $filename = 'profile_' . $user->id . '_' . now()->timestamp . '_' . \Illuminate\Support\Str::random(6) . '.' . $extension;
+            $path = 'profile-pictures/' . $filename;
 
-            // Native GD library cropping and resizing to 500x500 (if GD is available)
+            $processedBytes = null;
+
+            // Native GD library cropping and resizing to 500x500 in a local temp file (remote-disk safe)
             if (extension_loaded('gd')) {
-                $fullPath = \Illuminate\Support\Facades\Storage::disk('public')->path($path);
+                $tmpPath = tempnam(sys_get_temp_dir(), 'cct_avatar_');
+                if ($tmpPath === false) {
+                    return back()->withInput()->withErrors([
+                        'profile_picture' => 'The uploaded image could not be processed. Please upload a valid JPG or PNG file.',
+                    ]);
+                }
 
                 try {
-                    $mime = @mime_content_type($fullPath) ?: $file->getMimeType();
+                    if (! @copy($file->getRealPath(), $tmpPath)) {
+                        return back()->withInput()->withErrors([
+                            'profile_picture' => 'The uploaded image could not be processed. Please upload a valid JPG or PNG file.',
+                        ]);
+                    }
+
+                    $mime = @mime_content_type($tmpPath) ?: $file->getMimeType();
                     if ($mime === 'image/jpeg') {
-                        $image = @imagecreatefromjpeg($fullPath);
+                        $image = @imagecreatefromjpeg($tmpPath);
                     } elseif ($mime === 'image/png') {
-                        $image = @imagecreatefrompng($fullPath);
+                        $image = @imagecreatefrompng($tmpPath);
                     } else {
-                        $raw = @file_get_contents($fullPath);
+                        $raw = @file_get_contents($tmpPath);
                         $image = $raw !== false ? @imagecreatefromstring($raw) : false;
                     }
 
                     if ($image === false) {
-                        \Illuminate\Support\Facades\Storage::disk('public')->delete($path);
-
                         return back()->withInput()->withErrors([
                             'profile_picture' => 'The uploaded image could not be processed. Please upload a valid JPG or PNG file.',
                         ]);
@@ -97,24 +109,47 @@ class ProfileController extends Controller
                         imagecopyresampled($resized, $square, 0, 0, 0, 0, 500, 500, $size, $size);
 
                         if ($mime === 'image/jpeg') {
-                            imagejpeg($resized, $fullPath, 90);
+                            imagejpeg($resized, $tmpPath, 90);
                         } elseif ($mime === 'image/png') {
-                            imagepng($resized, $fullPath, 9);
+                            imagepng($resized, $tmpPath, 9);
                         }
 
                         imagedestroy($square);
                         imagedestroy($resized);
                     }
                     imagedestroy($image);
-                } catch (\Throwable $e) {
-                    \Illuminate\Support\Facades\Storage::disk('public')->delete($path);
 
+                    $processedBytes = @file_get_contents($tmpPath);
+                } catch (\Throwable $e) {
                     return back()->withInput()->withErrors([
                         'profile_picture' => 'The uploaded image could not be processed. Please upload a valid JPG or PNG file.',
                     ]);
+                } finally {
+                    @unlink($tmpPath);
                 }
+            } else {
+                $processedBytes = @file_get_contents($file->getRealPath());
             }
 
+            if ($processedBytes === false || $processedBytes === null) {
+                return back()->withInput()->withErrors([
+                    'profile_picture' => 'The uploaded image could not be processed. Please upload a valid JPG or PNG file.',
+                ]);
+            }
+
+            try {
+                $uploaded = $uploadsDisk->put($path, $processedBytes);
+            } catch (\Throwable $e) {
+                $uploaded = false;
+            }
+
+            if (! $uploaded) {
+                return back()->withInput()->withErrors([
+                    'profile_picture' => 'Unable to store the uploaded profile picture right now. Please try again.',
+                ]);
+            }
+
+            $newPicturePath = $path;
             $user->profile_picture_path = $path;
         }
 
@@ -122,13 +157,23 @@ class ProfileController extends Controller
             $user->save();
         } catch (\Throwable $e) {
             if ($newPicturePath) {
-                \Illuminate\Support\Facades\Storage::disk('public')->delete($newPicturePath);
+                \App\Support\UploadsStorage::deleteWithLogging(
+                    $uploadsDiskName,
+                    $newPicturePath,
+                    'Failed to clean up newly uploaded profile picture after database save failure.',
+                    ['user_id' => $user->id],
+                );
             }
             throw $e;
         }
 
         if ($oldPicturePath && $newPicturePath && $oldPicturePath !== $newPicturePath) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($oldPicturePath);
+            \App\Support\UploadsStorage::deleteWithLogging(
+                $uploadsDiskName,
+                $oldPicturePath,
+                'Failed to delete replaced profile picture from storage.',
+                ['user_id' => $user->id],
+            );
         }
 
         $newValues = $user->only($allowedProfileFields);
@@ -212,7 +257,12 @@ class ProfileController extends Controller
         }
 
         if ($profilePicturePath) {
-            \Illuminate\Support\Facades\Storage::disk('public')->delete($profilePicturePath);
+            \App\Support\UploadsStorage::deleteWithLogging(
+                \App\Support\UploadsStorage::primaryDiskName(),
+                $profilePicturePath,
+                'Failed to delete profile picture after account deletion.',
+                ['user_id' => $user->id],
+            );
         }
 
         Auth::logout();
@@ -221,5 +271,46 @@ class ProfileController extends Controller
         $request->session()->regenerateToken();
 
         return Redirect::to('/');
+    }
+
+    /**
+     * Deliver an authenticated user's profile avatar from the configured uploads disk,
+     * falling back to the initials SVG if the stored object is missing or unreadable.
+     */
+    public function avatar(Request $request, \App\Models\User $user): \Illuminate\Http\Response
+    {
+        $viewer = $request->user();
+        $isAuthorized = (int) $viewer->id === (int) $user->id
+            || $viewer->isAdmin()
+            || ($viewer->isCounselor() && $viewer->canAccessStudent($user));
+
+        abort_unless($isAuthorized, 403);
+
+        $path = $user->profile_picture_path;
+        if (! $path || str_contains($path, '..') || ! str_starts_with($path, 'profile-pictures/')) {
+            return response($user->defaultAvatarSvg(), 200, [
+                'Content-Type' => 'image/svg+xml',
+                'Cache-Control' => 'private, max-age=60',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $contents = \App\Support\UploadsStorage::readContents($path, ['user_id' => $user->id]);
+
+        if ($contents === null || $contents === '') {
+            return response($user->defaultAvatarSvg(), 200, [
+                'Content-Type' => 'image/svg+xml',
+                'Cache-Control' => 'private, max-age=60',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        $mime = str_ends_with(strtolower($path), '.png') ? 'image/png' : 'image/jpeg';
+
+        return response($contents, 200, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, max-age=300',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 }

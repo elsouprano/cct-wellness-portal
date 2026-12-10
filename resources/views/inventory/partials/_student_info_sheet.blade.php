@@ -148,9 +148,12 @@
                     <input id="sis_student_number" name="sis[student_number]" type="text" x-model="sis.student_number" required :aria-invalid="hasSisError('student_number')" class="input-field w-full min-h-[44px] text-sm" placeholder="e.g. 2026-0001">
                     <p x-show="hasSisError('student_number')" x-cloak class="mt-1 text-xs text-destructive" x-text="sisError('student_number')"></p>
                 </div>
+                @php $isIrregularSis = (bool) auth()->user()?->is_irregular; @endphp
                 <div>
-                    <label for="sis_section" class="block text-xs font-semibold text-foreground mb-1 label-required">Section <span class="text-destructive" aria-hidden="true">*</span></label>
-                    <input id="sis_section" name="sis[section]" type="text" x-model="sis.section" required :aria-invalid="hasSisError('section')" class="input-field w-full min-h-[44px] text-sm">
+                    <label for="sis_section" class="block text-xs font-semibold text-foreground mb-1 {{ $isIrregularSis ? '' : 'label-required' }}">
+                        Section @if(! $isIrregularSis)<span class="text-destructive" aria-hidden="true">*</span>@else<span class="text-muted-foreground font-normal">(Optional — Irregular)</span>@endif
+                    </label>
+                    <input id="sis_section" name="sis[section]" type="text" x-model="sis.section" @if(! $isIrregularSis) required @endif placeholder="{{ $isIrregularSis ? 'Irregular (No fixed section)' : '' }}" :aria-invalid="hasSisError('section')" class="input-field w-full min-h-[44px] text-sm">
                     <p x-show="hasSisError('section')" x-cloak class="mt-1 text-xs text-destructive" x-text="sisError('section')"></p>
                 </div>
 

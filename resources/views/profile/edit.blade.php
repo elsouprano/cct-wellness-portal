@@ -92,7 +92,7 @@
                 </div>
                 <div class="p-3.5 rounded-xl bg-muted/30 border border-border/60">
                     <span class="text-foreground/60 text-sm font-medium block">Year level</span>
-                    <span class="text-sm font-bold text-foreground truncate block mt-0.5">{{ $user->year_level ? ($user->year_level . (is_numeric($user->year_level) ? ' Year' : '')) : 'N/A' }}</span>
+                    <span class="text-sm font-bold text-foreground truncate block mt-0.5">{{ $user->year_level ? ($user->year_level . (is_numeric($user->year_level) ? ' Year' : '')) : 'N/A' }}{{ $user->is_irregular ? ' (Irregular)' : '' }}</span>
                 </div>
                 <div class="p-3.5 rounded-xl bg-muted/30 border border-border/60">
                     <span class="text-foreground/60 text-sm font-medium block">Section</span>

@@ -56,7 +56,12 @@
                         <span>Student Profile</span>
                     </a>
                 @endif
-                <a href="{{ route('staff.inventory.export', $submission) }}" class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2" target="_blank">
+                <a href="{{ route('staff.inventory.export', $submission) }}"
+                   data-confirm-password
+                   data-confirm-action="inventory.export_pdf"
+                   data-confirm-title="Export Student Inventory PDF"
+                   data-confirm-message="Enter your current password to download this student's confidential inventory report."
+                   class="btn-primary text-xs sm:text-sm min-h-[40px] py-2 px-4 inline-flex items-center gap-2" target="_blank">
                     <x-icon name="arrow-down-tray" class="w-4 h-4" />
                     <span>Download PDF</span>
                 </a>
@@ -125,7 +130,14 @@
                             <span class="text-border" aria-hidden="true">&middot;</span>
                             <span class="font-medium">{{ $submission->user?->structuredProgram?->code ?? $submission->user?->program ?? 'N/A' }}{{ $submission->user?->section ? ' ' . $submission->user->section : '' }}</span>
                             <span class="text-border" aria-hidden="true">&middot;</span>
-                            <span>{{ $submission->user?->year_level ? (str_contains(strtolower($submission->user->year_level), 'year') ? $submission->user->year_level : $submission->user->year_level . ' Year') : 'N/A' }}</span>
+                            @php
+                                $submissionFormYearLevel = $submission->year_level ?: $submission->user?->year_level;
+                                $actualStudentYearLevel = $submission->user?->year_level;
+                            @endphp
+                            <span>{{ $submissionFormYearLevel ? (str_contains(strtolower($submissionFormYearLevel), 'year') ? $submissionFormYearLevel : $submissionFormYearLevel . ' Year') : 'N/A' }} Form</span>
+                            @if($submission->user?->is_irregular && $actualStudentYearLevel && $submissionFormYearLevel && $actualStudentYearLevel !== $submissionFormYearLevel)
+                                <span class="text-muted-foreground">(Actual: {{ $actualStudentYearLevel }} Year, Irregular)</span>
+                            @endif
                             <span class="text-border" aria-hidden="true">&middot;</span>
                             <span>A.Y. {{ $submission->academic_year }}</span>
                             <span class="text-border" aria-hidden="true">&middot;</span>
@@ -136,7 +148,7 @@
 
                 <div class="flex flex-wrap items-center gap-2 shrink-0">
                     <x-badge :variant="$isForReview ? 'warning' : 'success'" :icon="$isForReview ? 'exclamation-triangle' : 'check-circle'">
-                        {{ $isForReview ? 'FOR REVIEW' : 'ACCEPTABLE' }}
+                        {{ $isForReview ? 'Needs Quality Review' : 'No Quality Flags Detected' }}
                     </x-badge>
                     @if($unreviewedFlagsCount > 0)
                         <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-token-md bg-warning-subtle/70 text-warning-foreground border border-warning-border text-xs font-bold tabular-nums">
@@ -238,6 +250,7 @@
                     <div class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4">
                         <div class="pb-3 border-b border-border">
                             <h3 class="font-heading font-bold text-base sm:text-lg text-foreground">Response Quality Assessment</h3>
+                            <p class="text-xs text-muted-foreground mt-0.5">Checks response pacing, variety, and consistency (not a psychological diagnosis).</p>
                         </div>
 
                         <!-- Clean Horizontal 3-Metric Divider Strip -->

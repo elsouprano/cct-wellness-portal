@@ -170,11 +170,12 @@ class StudentController extends Controller
         if ($latestSubmission) {
             $academicYearModel = \App\Models\AcademicYear::where('label', $latestSubmission->academic_year)->first();
             $responseCategories = $latestSubmission->responses->pluck('category')->unique()->filter()->values()->all();
+            $submissionYearLevel = $latestSubmission->year_level ?: $student->year_level;
 
             if ($academicYearModel && ! empty($responseCategories)) {
-                if ($student->year_level) {
+                if ($submissionYearLevel) {
                     $inventoryConfig = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
-                        ->forYearLevel($student->year_level, $academicYearModel->id)
+                        ->forYearLevel($submissionYearLevel, $academicYearModel->id)
                         ->whereIn('name', $responseCategories)
                         ->orderBy('display_order')
                         ->get();
@@ -196,7 +197,7 @@ class StudentController extends Controller
             }
 
             if ($inventoryConfig->isEmpty()) {
-                $yearLevel = $student->year_level ?? '3rd';
+                $yearLevel = $submissionYearLevel ?? '3rd';
                 $query = \App\Models\QuestionCategory::with(['questionItems.subcategory', 'correlatedPairs', 'yearLevelAssignments'])
                     ->forYearLevel($yearLevel, $academicYearModel?->id)
                     ->orderBy('display_order');
@@ -210,9 +211,9 @@ class StudentController extends Controller
                 }
             }
 
-            if ($student->year_level) {
-                $inventoryConfig = $inventoryConfig->sortBy(function ($cat) use ($student) {
-                    $assignment = $cat->yearLevelAssignments->firstWhere('year_level', $student->year_level);
+            if ($submissionYearLevel) {
+                $inventoryConfig = $inventoryConfig->sortBy(function ($cat) use ($submissionYearLevel) {
+                    $assignment = $cat->yearLevelAssignments->firstWhere('year_level', $submissionYearLevel);
 
                     return $assignment?->display_order ?? $cat->display_order;
                 })->values();
@@ -277,7 +278,7 @@ class StudentController extends Controller
         }
 
         if (! $student->is_active) {
-            return back()->with('info', 'Student is already archived.');
+            return back()->with('info', 'Student account is already deactivated.');
         }
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($student) {
@@ -290,7 +291,7 @@ class StudentController extends Controller
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'student.archived',
                 module: 'Student Management',
-                description: "Archived student account for {$student->first_name} {$student->last_name} ({$student->student_id}).",
+                description: "Deactivated student account for {$student->first_name} {$student->last_name} ({$student->student_id}).",
                 subject: $student,
                 oldValues: ['is_active' => true],
                 newValues: ['is_active' => false],
@@ -301,7 +302,7 @@ class StudentController extends Controller
         \App\Services\DashboardStatsService::clearCache();
         AnalyticsController::clearCache();
 
-        return back()->with('success', 'Student archived successfully.');
+        return back()->with('success', 'Student account deactivated successfully.');
     }
 
     /**
@@ -316,7 +317,7 @@ class StudentController extends Controller
         }
 
         if ($student->is_active) {
-            return back()->with('info', 'Student is already active.');
+            return back()->with('info', 'Student account is already active.');
         }
 
         \Illuminate\Support\Facades\DB::transaction(function () use ($student) {
@@ -329,7 +330,7 @@ class StudentController extends Controller
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'student.restored',
                 module: 'Student Management',
-                description: "Restored student account for {$student->first_name} {$student->last_name} ({$student->student_id}).",
+                description: "Reactivated student account for {$student->first_name} {$student->last_name} ({$student->student_id}).",
                 subject: $student,
                 oldValues: ['is_active' => false],
                 newValues: ['is_active' => true],
@@ -340,6 +341,6 @@ class StudentController extends Controller
         \App\Services\DashboardStatsService::clearCache();
         AnalyticsController::clearCache();
 
-        return back()->with('success', 'Student unarchived successfully.');
+        return back()->with('success', 'Student account reactivated successfully.');
     }
 }

@@ -27,6 +27,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'counselor_or_admin' => \App\Http\Middleware\EnsureUserIsCounselorOrAdmin::class,
             'ensure_section_confirmed' => \App\Http\Middleware\EnsureSectionConfirmed::class,
             'ensure_account_active' => \App\Http\Middleware\EnsureAccountIsActive::class,
+            'confirm_action_password' => \App\Http\Middleware\RequireActionPasswordConfirmation::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {

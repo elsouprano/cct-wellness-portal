@@ -7,7 +7,7 @@
         $initialStep = 1;
     } elseif ($errors->hasAny(['first_name', 'last_name', 'middle_initial', 'birthdate', 'gender', 'contact_number'])) {
         $initialStep = 2;
-    } elseif ($errors->hasAny(['student_id', 'section', 'department', 'program_id', 'year_level'])) {
+    } elseif ($errors->hasAny(['student_id', 'is_irregular', 'section', 'department', 'program_id', 'year_level'])) {
         $initialStep = 3;
     } elseif ($errors->hasAny(['address_line1', 'city', 'province'])) {
         $initialStep = 4;
@@ -50,6 +50,7 @@
                 city: {{ Js::from(old('city', '')) }},
                 province: {{ Js::from(old('province', '')) }}
             },
+            isIrregular: {{ Js::from((string) old('is_irregular', '0')) }},
             passwordValue: {{ Js::from(old('password', '')) }},
             departments: {{ Js::from($departments ?? []) }},
             selectedDepartment: {{ Js::from(old('department', '')) }},
@@ -196,7 +197,8 @@
                 if (stepNum === 3) {
                     const sid = document.getElementById('student_id')?.value?.trim();
                     const sec = document.getElementById('section')?.value?.trim();
-                    return !!(sid && sec && this.selectedDepartment && this.selectedProgram);
+                    const secValid = this.isIrregular === '1' || !!sec;
+                    return !!(sid && secValid && this.selectedDepartment && this.selectedProgram);
                 }
                 if (stepNum === 4) {
                     const a1 = document.getElementById('address_line1')?.value?.trim();
@@ -698,15 +700,48 @@
                     class="space-y-4"
                 >
                     <!-- Notice -->
-                    <div class="px-3.5 py-2 rounded-[10px] bg-warning-subtle border border-warning-border text-xs text-warning-foreground flex items-center gap-2">
+                    <div x-show="isIrregular === '0'" class="px-3.5 py-2 rounded-[10px] bg-warning-subtle border border-warning-border text-xs text-warning-foreground flex items-center gap-2">
                         <svg class="w-4 h-4 shrink-0 text-warning-foreground" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
                         </svg>
-                        <span><strong>Notice:</strong> All new student accounts are automatically enrolled as <strong class="text-primary">1st Year</strong> students.</span>
+                        <span><strong>Notice:</strong> All new regular student accounts are automatically enrolled as <strong class="text-primary">1st Year</strong> students.</span>
                     </div>
 
-                    <!-- Hidden Year Level -->
-                    <input type="hidden" name="year_level" value="1st" />
+                    <div x-show="isIrregular === '1'" x-cloak class="px-3.5 py-2 rounded-[10px] bg-primary/5 border border-primary/20 text-xs text-foreground flex items-center gap-2">
+                        <svg class="w-4 h-4 shrink-0 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                        </svg>
+                        <span><strong>Irregular:</strong> You will confirm your actual year level (1st–4th Year) immediately after verifying your email address.</span>
+                    </div>
+
+                    <!-- Hidden Year Level for Regular Registration -->
+                    <input type="hidden" name="year_level" value="1st" :disabled="isIrregular === '1'" />
+
+                    <!-- Student Classification: Regular vs Irregular (Transferee) -->
+                    <div>
+                        <span class="block text-[14px] font-semibold text-foreground mb-1.5 label-required">
+                            {{ __('Student Classification') }}
+                        </span>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                            <label class="flex items-start gap-3 p-3 rounded-[10px] border cursor-pointer transition-colors"
+                                   :class="isIrregular === '0' ? 'border-primary bg-primary/5' : 'border-border bg-white hover:bg-muted/30'">
+                                <input type="radio" name="is_irregular" value="0" x-model="isIrregular" class="mt-1 text-primary focus:ring-primary">
+                                <div>
+                                    <span class="block text-sm font-semibold text-foreground">Regular</span>
+                                    <span class="block text-xs text-muted-foreground mt-0.5">Incoming 1st Year student with an assigned section.</span>
+                                </div>
+                            </label>
+                            <label class="flex items-start gap-3 p-3 rounded-[10px] border cursor-pointer transition-colors"
+                                   :class="isIrregular === '1' ? 'border-primary bg-primary/5' : 'border-border bg-white hover:bg-muted/30'">
+                                <input type="radio" name="is_irregular" value="1" x-model="isIrregular" @change="formData.section = ''" class="mt-1 text-primary focus:ring-primary">
+                                <div>
+                                    <span class="block text-sm font-semibold text-foreground">Irregular</span>
+                                    <span class="block text-xs text-muted-foreground mt-0.5">No fixed section (e.g., transferees or shiftees); confirm your year level after email verification.</span>
+                                </div>
+                            </label>
+                        </div>
+                        <x-input-error :messages="$errors->get('is_irregular')" class="mt-1" />
+                    </div>
 
                     <!-- Student ID & Section in 2-column grid on md+ -->
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -734,8 +769,8 @@
                             <x-input-error :messages="$errors->get('student_id')" id="student-id-error" class="mt-1" />
                         </div>
 
-                        <!-- Section -->
-                        <div>
+                        <!-- Section (Regular only) -->
+                        <div x-show="isIrregular === '0'">
                             <div class="flex flex-wrap items-center justify-between gap-1 mb-1.5">
                                 <label for="section" class="block text-[14px] font-semibold text-foreground label-required">
                                     {{ __('Section') }}
@@ -749,12 +784,20 @@
                                 name="section" 
                                 value="{{ old('section') }}" 
                                 x-model="formData.section"
-                                :required="step === 3"
+                                :required="step === 3 && isIrregular === '0'"
+                                :disabled="isIrregular === '1'"
                                 placeholder="e.g. 1-1" 
-                                aria-required="true"
+                                :aria-required="(isIrregular === '0').toString()"
                                 @error('section') aria-invalid="true" aria-describedby="section-error" @enderror
                             />
                             <x-input-error :messages="$errors->get('section')" id="section-error" class="mt-1" />
+                        </div>
+
+                        <!-- Irregular Section Notice -->
+                        <div x-show="isIrregular === '1'" x-cloak class="flex items-center">
+                            <div class="w-full px-3.5 py-2.5 rounded-[10px] bg-muted/50 border border-border text-xs text-muted-foreground">
+                                Irregular students do not have a fixed section. You will enter your actual year level after verifying your email.
+                            </div>
                         </div>
                     </div>
 
@@ -1026,12 +1069,16 @@
                                 <span class="text-sm font-semibold text-foreground block mt-0.5 font-mono" x-text="formData.student_id || '—'"></span>
                             </div>
                             <div>
+                                <span class="text-xs text-muted-foreground block font-medium">Student Status</span>
+                                <span class="text-sm font-semibold text-foreground block mt-0.5" x-text="isIrregular === '1' ? 'Irregular' : 'Regular'"></span>
+                            </div>
+                            <div>
                                 <span class="text-xs text-muted-foreground block font-medium">Year Level</span>
-                                <span class="text-sm font-semibold text-primary block mt-0.5">1st Year</span>
+                                <span class="text-sm font-semibold text-primary block mt-0.5" x-text="isIrregular === '1' ? 'To be confirmed after email verification' : '1st Year'">1st Year</span>
                             </div>
                             <div>
                                 <span class="text-xs text-muted-foreground block font-medium">Section</span>
-                                <span class="text-sm font-semibold text-foreground block mt-0.5" x-text="formData.section || '—'"></span>
+                                <span class="text-sm font-semibold text-foreground block mt-0.5" x-text="isIrregular === '1' ? 'None (Irregular)' : (formData.section || '—')"></span>
                             </div>
                             <div class="sm:col-span-2 md:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-border/60">
                                 <div>

@@ -138,7 +138,8 @@ class PerDepartmentCounselorTest extends TestCase
         $showResponse->assertStatus(404);
 
         // Counselor A gets 404 when attempting to export submission B PDF
-        $exportPdfResponse = $this->actingAs($this->counselorA)->get(route('staff.inventory.export', $subB->id));
+        $exportToken = $this->confirmActionToken($this->counselorA, 'inventory.export_pdf');
+        $exportPdfResponse = $this->actingAs($this->counselorA)->get(route('staff.inventory.export', ['submission' => $subB->id, 'confirm_token' => $exportToken]));
         $exportPdfResponse->assertStatus(404);
 
         // Counselor A gets 404 when attempting to review flag for submission B
@@ -468,7 +469,9 @@ class PerDepartmentCounselorTest extends TestCase
             'email_verified_at' => now(),
         ]);
 
-        $response = $this->actingAs($this->admin)->delete(route('institution.departments.destroy', $deptWithCounselorOnly->id));
+        $response = $this->actingAs($this->admin)->delete(route('institution.departments.destroy', $deptWithCounselorOnly->id), [
+            'confirm_password' => 'password',
+        ]);
         $response->assertSessionHasErrors('error');
         $this->assertDatabaseHas('departments', ['id' => $deptWithCounselorOnly->id]);
     }

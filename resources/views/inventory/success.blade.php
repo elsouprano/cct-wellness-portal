@@ -20,7 +20,7 @@
                 Your responses have been successfully recorded. We appreciate you taking the time to complete the Student Individual Inventory.
             </p>
 
-            <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Home</a>
+            <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Dashboard</a>
         </div>
     </div>
 </x-app-layout>

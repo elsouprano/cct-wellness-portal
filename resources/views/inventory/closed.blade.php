@@ -12,7 +12,7 @@
                 <div class="mx-auto h-16 w-16 bg-muted rounded-full border border-border flex items-center justify-center mb-5">
                     <x-icon name="calendar" class="h-8 w-8 text-muted-foreground" />
                 </div>
-                <h3 class="text-xl sm:text-2xl font-heading font-bold text-foreground">No Inventory Schedule Set</h3>
+                <h3 class="text-xl sm:text-2xl font-heading font-bold text-foreground">No Open Assessment Right Now</h3>
             @else
                 <div class="mx-auto h-16 w-16 bg-primary/10 rounded-full flex items-center justify-center mb-5">
                     <svg class="h-8 w-8 text-primary" fill="none" viewBox="0 0 24 24" stroke="currentColor" aria-hidden="true">
@@ -33,7 +33,7 @@
                 </div>
             @endif
             <div class="mt-6">
-                <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Home</a>
+                <a href="{{ route('dashboard') }}" class="btn-primary text-sm w-full sm:w-auto">Return to Dashboard</a>
             </div>
         </div>
     </div>

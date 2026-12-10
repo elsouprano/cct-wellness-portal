@@ -18,7 +18,11 @@ class EnsureSectionConfirmed
         if (auth()->check()) {
             $user = auth()->user();
 
-            if ($user->role === 'student' && $user->needs_section_confirmation) {
+            if ($user instanceof \Illuminate\Contracts\Auth\MustVerifyEmail && ! $user->hasVerifiedEmail()) {
+                return $next($request);
+            }
+
+            if ($user->role === 'student' && $user->needsAcademicYearConfirmation()) {
                 // Allow confirmation, email verification, and logout routes to prevent redirect loops
                 if ($request->routeIs('student.section-confirmation.*', 'verification.*', 'logout')) {
                     return $next($request);

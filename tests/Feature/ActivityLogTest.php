@@ -159,7 +159,9 @@ class ActivityLogTest extends TestCase
 
         // Account deactivate
         $this->actingAs($this->admin)
-            ->patch(route('manage.accounts.toggle-status', $createdCounselor))
+            ->patch(route('manage.accounts.toggle-status', $createdCounselor), [
+                'confirm_password' => 'SecretPass123!',
+            ])
             ->assertRedirect(route('manage.accounts.index'));
 
         $this->assertDatabaseHas('activity_logs', [
@@ -169,7 +171,9 @@ class ActivityLogTest extends TestCase
 
         // Student archive & restore
         $this->actingAs($this->admin)
-            ->patch(route('staff.students.archive', $this->student))
+            ->patch(route('staff.students.archive', $this->student), [
+                'confirm_password' => 'SecretPass123!',
+            ])
             ->assertRedirect();
         $this->assertDatabaseHas('activity_logs', [
             'action' => 'student.archived',
@@ -226,8 +230,9 @@ class ActivityLogTest extends TestCase
         $this->assertStringNotContainsString('CONFIDENTIAL_COUNSELOR_NOTE', json_encode($flagLog->toArray()));
 
         // Staff exports analytics CSV
+        $exportToken = $this->confirmActionToken($this->counselor, 'analytics.export_csv');
         $this->actingAs($this->counselor)
-            ->get(route('analytics.export'))
+            ->get(route('analytics.export', ['confirm_token' => $exportToken]))
             ->assertOk();
 
         $this->assertDatabaseHas('activity_logs', [
@@ -448,7 +453,9 @@ class ActivityLogTest extends TestCase
         $log = app(ActivityLogService::class)->withIpTest ?? null;
         $record = $this->actingAs($this->admin)
             ->withServerVariables(['REMOTE_ADDR' => '192.168.10.55', 'HTTP_USER_AGENT' => 'Mozilla/5.0 TestAgent/9.9'])
-            ->patch(route('staff.students.archive', $this->student));
+            ->patch(route('staff.students.archive', $this->student), [
+                'confirm_password' => 'SecretPass123!',
+            ]);
         $record->assertRedirect();
 
         $archivedLog = ActivityLog::where('action', 'student.archived')->latest('id')->firstOrFail();
@@ -654,7 +661,8 @@ class ActivityLogTest extends TestCase
         // 5. Student section confirmation preserves section + YearLevelAuditLog, no activity_logs row
         $this->student->forceFill(['needs_section_confirmation' => true])->save();
         $this->actingAs($this->student)->post(route('student.section-confirmation.store'), [
-            'section' => '3-2',
+            'is_irregular' => '0',
+            'year_section' => '3-2',
         ])->assertRedirect(route('dashboard'));
 
         $this->student->refresh();
@@ -662,7 +670,7 @@ class ActivityLogTest extends TestCase
         $this->assertFalse((bool) $this->student->needs_section_confirmation);
         $this->assertDatabaseHas('year_level_audit_logs', [
             'user_id' => $this->student->id,
-            'action' => 'student_section_confirmation',
+            'action' => 'student_academic_info_update',
             'new_section' => '3-2',
         ]);
         $this->assertDatabaseMissing('activity_logs', ['action' => 'student.section_confirmed', 'actor_id' => $this->student->id]);

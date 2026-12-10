@@ -1,8 +1,8 @@
-@section('title', 'Counselor Review Dashboard')
+@section('title', 'Student Submissions')
 <x-staff-layout>
     <x-slot name="header">
         <h2 class="font-heading font-semibold text-xl text-foreground leading-tight">
-            {{ __('Counselor Review Dashboard') }}
+            {{ __('Student Submissions') }}
         </h2>
     </x-slot>
 
@@ -52,7 +52,7 @@
                         {{ number_format($totalUnreviewedFlags) }}
                     </div>
                 </div>
-                <div class="text-[11px] text-foreground/50 mt-2 truncate" title="Pending counselor review">Pending counselor review</div>
+                <div class="text-[11px] text-foreground/50 mt-2 truncate" title="Awaiting counselor review">Awaiting counselor review</div>
             </div>
 
             <!-- 5. DASS21 Severe+ -->
@@ -80,9 +80,9 @@
             <div class="flex flex-wrap items-center gap-2 sm:gap-3 text-foreground/60">
                 <span class="font-medium">Assessed Submissions: <strong class="text-foreground">{{ number_format($totalAssessed) }}</strong></span>
                 <span class="text-border">&bull;</span>
-                <span class="text-success-foreground font-medium">Acceptable Quality: <strong>{{ number_format($totalAcceptable) }}</strong></span>
+                <span class="text-success-foreground font-medium">No Quality Flags Detected: <strong>{{ number_format($totalAcceptable) }}</strong></span>
                 <span class="text-border">&bull;</span>
-                <span class="text-warning-foreground font-medium">Flagged for Review: <strong>{{ number_format($totalFlaggedForReview) }}</strong></span>
+                <span class="text-warning-foreground font-medium">Needs Quality Review: <strong>{{ number_format($totalFlaggedForReview) }}</strong></span>
             </div>
         </div>
 
@@ -135,8 +135,8 @@
                         <label class="block text-xs font-medium text-foreground/70 mb-1">Quality Status</label>
                         <select name="quality_classification" class="block w-full py-2 px-3 rounded-xl border-border text-sm shadow-xs focus:border-primary focus:ring-primary">
                             <option value="">All Statuses</option>
-                            <option value="ACCEPTABLE" {{ request('quality_classification') == 'ACCEPTABLE' ? 'selected' : '' }}>Acceptable Only</option>
-                            <option value="FOR REVIEW" {{ request('quality_classification') == 'FOR REVIEW' ? 'selected' : '' }}>For Review Only</option>
+                            <option value="ACCEPTABLE" {{ request('quality_classification') == 'ACCEPTABLE' ? 'selected' : '' }}>No Quality Flags Detected</option>
+                            <option value="FOR REVIEW" {{ request('quality_classification') == 'FOR REVIEW' ? 'selected' : '' }}>Needs Quality Review</option>
                         </select>
                     </div>
 
@@ -240,7 +240,7 @@
                     $tags[] = ['label' => 'Fast Pace', 'title' => 'Fast Pace: unusually short completion time'];
                 }
                 if ($qa && $qa->hasStraightLineFlag()) {
-                    $tags[] = ['label' => 'Repetitive', 'title' => 'Repetitive: invariant response pattern'];
+                    $tags[] = ['label' => 'Repetitive', 'title' => 'Same Answer Repeatedly: same option selected across consecutive items'];
                 }
                 if ($qa && $qa->hasContradictionFlag()) {
                     $tags[] = ['label' => 'Contradiction', 'title' => 'Contradiction: inconsistent answers detected'];
@@ -360,14 +360,14 @@
                                     @if($classification === 'ACCEPTABLE')
                                         <div>
                                             <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-success-subtle text-success-foreground border border-success-border whitespace-nowrap">
-                                                Acceptable
+                                                No Quality Flags Detected
                                             </span>
                                         </div>
                                     @elseif($classification === 'FOR REVIEW')
                                         <div class="flex flex-col gap-1 items-start">
                                             <div>
                                                 <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold bg-warning-subtle text-warning-foreground border border-warning-border whitespace-nowrap">
-                                                    For Review
+                                                    Needs Quality Review
                                                 </span>
                                             </div>
                                             @if(!empty($tags))
@@ -493,11 +493,11 @@
                         <!-- Quality Badge -->
                         @if($classification === 'ACCEPTABLE')
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold bg-success-subtle text-success-foreground border border-success-border whitespace-nowrap">
-                                Acceptable
+                                No Quality Flags Detected
                             </span>
                         @elseif($classification === 'FOR REVIEW')
                             <span class="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-warning-subtle text-warning-foreground border border-warning-border whitespace-nowrap">
-                                For Review
+                                Needs Quality Review
                             </span>
                             @foreach(array_slice($tags, 0, 2) as $t)
                                 <span class="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-muted text-foreground/80 border border-border/70 whitespace-nowrap">

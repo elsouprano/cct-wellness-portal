@@ -97,7 +97,12 @@
                                                 </button>
 
                                                 <x-modal name="confirm-set-active-{{ $year->id }}" focusable maxWidth="lg">
-                                                    <form method="post" action="{{ route('institution.academic-years.set-current', $year->id) }}" class="p-6 text-left" x-data="{ confirmed: false }">
+                                                    <form method="post" action="{{ route('institution.academic-years.set-current', $year->id) }}"
+                                                          data-confirm-password
+                                                          data-confirm-action="institution.academic_year.activate"
+                                                          data-confirm-title="Activate Academic Year {{ $year->label }}"
+                                                          data-confirm-message="Enter your current password to activate Academic Year {{ $year->label }} for all students."
+                                                          class="p-6 text-left" x-data="{ confirmed: false }">
                                                         @csrf
                                                         @method('patch')
 
@@ -108,34 +113,25 @@
                                                                 </svg>
                                                             </div>
                                                             <div>
-                                                                <h2 class="text-lg font-bold text-foreground">Set Active Academic Year &amp; Promote Students</h2>
+                                                                <h2 class="text-lg font-bold text-foreground">Set Active Academic Year</h2>
                                                                 <p class="text-xs text-foreground/60">Academic Year: <span class="font-semibold text-foreground">{{ $year->label }}</span></p>
                                                             </div>
                                                         </div>
 
-                                                        <div class="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-4 text-sm text-foreground/80 space-y-3 mb-5">
+                                                        <div class="bg-amber-50/80 border border-amber-200/80 rounded-2xl p-4 text-sm text-foreground/80 space-y-2 mb-5">
                                                             <p class="font-semibold text-amber-900 leading-snug">
-                                                                All active students will move up one year level and must choose their new section upon next login.
+                                                                Existing student year levels, sections, and irregular status will be preserved.
                                                             </p>
-                                                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-                                                                <div class="p-3 bg-white/80 rounded-xl border border-amber-200/60">
-                                                                    <span class="text-xs text-foreground/60 uppercase tracking-wider block font-medium">To be promoted</span>
-                                                                    <span class="text-lg font-bold text-foreground">{{ $studentsToPromoteCount }} active students</span>
-                                                                    <p class="text-[11px] text-foreground/60 mt-0.5">1st &rarr; 2nd, 2nd &rarr; 3rd, 3rd &rarr; 4th</p>
-                                                                </div>
-                                                                <div class="p-3 bg-white/80 rounded-xl border border-amber-200/60">
-                                                                    <span class="text-xs text-foreground/60 uppercase tracking-wider block font-medium">Graduating cohort</span>
-                                                                    <span class="text-lg font-bold text-foreground">{{ $fourthYearCount }} 4th-year students</span>
-                                                                    <p class="text-[11px] text-foreground/60 mt-0.5">Remain in 4th year</p>
-                                                                </div>
-                                                            </div>
+                                                            <p class="text-xs text-foreground/75 leading-relaxed">
+                                                                Upon their next login, each student will be prompted to confirm their current year level, section (if regular), and irregular student status for <strong class="text-foreground">{{ $year->label }}</strong>.
+                                                            </p>
                                                         </div>
 
                                                         <div class="mb-6">
                                                             <label class="flex items-start gap-3 p-3.5 bg-muted/30 border border-border rounded-xl cursor-pointer hover:bg-muted/50 transition-colors">
                                                                 <input type="checkbox" name="confirmed" value="1" x-model="confirmed" id="confirm-promotion-{{ $year->id }}" class="mt-0.5 rounded border-border text-primary focus:ring-primary/20">
                                                                 <span class="text-xs text-foreground/90 font-medium leading-relaxed">
-                                                                    I understand that activating <strong class="text-foreground">{{ $year->label }}</strong> will immediately advance student year levels and clear their current sections, and this action cannot be undone.
+                                                                    I understand that activating <strong class="text-foreground">{{ $year->label }}</strong> will switch the active academic year and require students to confirm their academic information on next login.
                                                                 </span>
                                                             </label>
                                                         </div>
@@ -164,9 +160,11 @@
 
                                         @if(!$year->is_current)
                                             <form method="post" action="{{ route('institution.academic-years.destroy', $year->id) }}" class="inline"
+                                                  data-confirm-password
+                                                  data-confirm-action="institution.academic_year.destroy"
                                                   data-confirm="delete"
                                                   data-confirm-title="Archive Academic Year"
-                                                  data-confirm-message="Archive {{ $year->label }}? It will be hidden from lists. Existing records are kept."
+                                                  data-confirm-message="Enter your current password to archive {{ $year->label }}. It will be hidden from lists while existing records are kept."
                                                   data-confirm-button="Archive">
                                                 @csrf
                                                 @method('delete')
@@ -188,9 +186,24 @@
                                             <p class="text-xs text-foreground/50 mt-1 mb-2">
                                                 <span class="text-destructive font-bold" aria-hidden="true">*</span> Required field
                                             </p>
-                                            <div class="mt-4">
+                                            <div class="mt-4" x-data="academicYearField(@js($year->label))">
                                                 <x-input-label for="label-{{ $year->id }}" value="Label (e.g. 2026-2027)" :required="true" />
-                                                <x-text-input id="label-{{ $year->id }}" name="label" type="text" class="mt-1 block w-full" value="{{ $year->label }}" required />
+                                                <x-text-input
+                                                    id="label-{{ $year->id }}"
+                                                    name="label"
+                                                    type="text"
+                                                    class="mt-1 block w-full"
+                                                    x-model="value"
+                                                    @input="sanitize($el)"
+                                                    @blur="validate($el, false)"
+                                                    inputmode="numeric"
+                                                    maxlength="9"
+                                                    pattern="[0-9]{4}-[0-9]{4}"
+                                                    title="Use YYYY-YYYY format where the ending year is one year after the starting year (e.g. 2026-2027)."
+                                                    required
+                                                />
+                                                <p x-show="error" x-cloak x-text="error" class="mt-1 text-xs font-medium text-destructive" role="alert"></p>
+                                                <x-input-error :messages="$errors->get('label')" class="mt-1 text-xs" />
                                             </div>
                                             <div class="mt-6 flex justify-end">
                                                 <x-secondary-button x-on:click="$dispatch('close')">Cancel</x-secondary-button>
@@ -217,9 +230,25 @@
                         <span class="text-destructive font-bold" aria-hidden="true">*</span> Required field
                     </p>
                     
-                    <div class="mt-4">
+                    <div class="mt-4" x-data="academicYearField(@js(old('label', '')))">
                         <x-input-label for="label" value="Label (e.g. 2026-2027)" :required="true" />
-                        <x-text-input id="label" name="label" type="text" class="mt-1 block w-full" placeholder="2026-2027" required />
+                        <x-text-input
+                            id="label"
+                            name="label"
+                            type="text"
+                            class="mt-1 block w-full"
+                            placeholder="2026-2027"
+                            x-model="value"
+                            @input="sanitize($el)"
+                            @blur="validate($el, false)"
+                            inputmode="numeric"
+                            maxlength="9"
+                            pattern="[0-9]{4}-[0-9]{4}"
+                            title="Use YYYY-YYYY format where the ending year is one year after the starting year (e.g. 2026-2027)."
+                            required
+                        />
+                        <p x-show="error" x-cloak x-text="error" class="mt-1 text-xs font-medium text-destructive" role="alert"></p>
+                        <x-input-error :messages="$errors->get('label')" class="mt-1 text-xs" />
                     </div>
 
                     <div class="mt-4 p-3.5 bg-muted/30 border border-border rounded-xl text-xs text-foreground/70">
@@ -306,9 +335,11 @@
                                         <div class="flex items-center gap-2 self-end sm:self-auto shrink-0" @click.stop>
                                             <button type="button" x-data x-on:click="$dispatch('open-modal', 'edit-department-{{ $dept->id }}')" class="min-h-[36px] text-xs font-semibold text-primary hover:underline px-2.5 py-1.5 rounded hover:bg-primary/5">Edit</button>
                                             <form method="post" action="{{ route('institution.departments.destroy', $dept->id) }}" class="inline"
+                                                  data-confirm-password
+                                                  data-confirm-action="institution.department.destroy"
                                                   data-confirm="delete"
                                                   data-confirm-title="Archive School"
-                                                  data-confirm-message="Archive {{ $dept->name }}? It will be hidden from lists. Existing records are kept."
+                                                  data-confirm-message="Enter your current password to archive {{ $dept->name }}. It will be hidden from lists while existing records are kept."
                                                   data-confirm-button="Archive">
                                                 @csrf
                                                 @method('delete')
@@ -357,9 +388,11 @@
                                                                     <td data-label="Actions" class="px-4 py-3 text-right whitespace-nowrap">
                                                                         <button type="button" x-data x-on:click="$dispatch('open-modal', 'edit-program-{{ $prog->id }}')" class="text-primary hover:underline font-semibold mr-2">Edit</button>
                                                                         <form method="post" action="{{ route('institution.programs.destroy', $prog->id) }}" class="inline"
+                                                                              data-confirm-password
+                                                                              data-confirm-action="institution.program.destroy"
                                                                               data-confirm="delete"
                                                                               data-confirm-title="Archive Program"
-                                                                              data-confirm-message="Archive {{ $prog->name }}? It will be hidden from lists. Existing records are kept."
+                                                                              data-confirm-message="Enter your current password to archive {{ $prog->name }}. It will be hidden from lists while existing records are kept."
                                                                               data-confirm-button="Archive">
                                                                             @csrf
                                                                             @method('delete')
@@ -576,22 +609,28 @@
                                     <h4 class="text-xs font-bold text-foreground/60 uppercase tracking-wider mb-2">Archived Academic Years ({{ $archivedAcademicYears->count() }})</h4>
                                     <div class="space-y-2">
                                         @foreach($archivedAcademicYears as $ay)
-                                            <div class="flex items-center justify-between p-3 rounded-xl bg-muted/20 border border-border">
+                                            <div class="flex items-center justify-between p-3 rounded-xl bg-muted/20 border border-border gap-3">
                                                 <div>
                                                     <span class="font-medium text-foreground text-sm">{{ $ay->label }}</span>
                                                     <span class="text-xs text-foreground/50 ml-2">Archived on {{ $ay->archived_at?->format('M d, Y') }}</span>
                                                 </div>
-                                                <form method="POST" action="{{ route('institution.academic-years.restore', $ay->id) }}"
-                                                      data-confirm="save"
-                                                      data-confirm-title="Restore Academic Year"
-                                                      data-confirm-message="Restore this academic year?"
-                                                      data-confirm-button="Restore">
-                                                    @csrf
-                                                    @method('patch')
-                                                    <button type="submit" class="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded hover:bg-primary/5">
-                                                        Restore
-                                                    </button>
-                                                </form>
+                                                <div class="flex items-center gap-2 shrink-0">
+                                                    <a href="{{ route('institution.academic-years.records', $ay->id) }}"
+                                                       class="text-xs font-semibold text-foreground/80 hover:text-primary px-2.5 py-1 rounded hover:bg-muted transition-colors">
+                                                        View Records
+                                                    </a>
+                                                    <form method="POST" action="{{ route('institution.academic-years.restore', $ay->id) }}"
+                                                          data-confirm="save"
+                                                          data-confirm-title="Restore Academic Year"
+                                                          data-confirm-message="Restore this academic year?"
+                                                          data-confirm-button="Restore">
+                                                        @csrf
+                                                        @method('patch')
+                                                        <button type="submit" class="text-xs font-semibold text-primary hover:underline px-2 py-1 rounded hover:bg-primary/5">
+                                                            Restore
+                                                        </button>
+                                                    </form>
+                                                </div>
                                             </div>
                                         @endforeach
                                     </div>

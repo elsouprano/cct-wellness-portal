@@ -75,6 +75,9 @@ class YearLevelController extends Controller
                         }
 
                         $student->year_level = $newLevel;
+                        if (! $student->is_irregular) {
+                            $student->inventory_year_level = $newLevel;
+                        }
                         $student->year_level_confirmed = true;
                         $student->save();
                         $allPromotedIds[] = $student->id;
@@ -92,21 +95,6 @@ class YearLevelController extends Controller
                         ];
 
                         $affectedCount++;
-                    }
-
-                    // Batch-discard unfinished drafts for students whose level changed
-                    if (! empty($changedLevelUserIds)) {
-                        $draftIds = DB::table('inventory_submissions')
-                            ->whereIn('user_id', $changedLevelUserIds)
-                            ->whereNull('submitted_at')
-                            ->pluck('id')
-                            ->all();
-
-                        if (! empty($draftIds)) {
-                            DB::table('inventory_responses')->whereIn('inventory_submission_id', $draftIds)->delete();
-                            DB::table('inventory_item_timings')->whereIn('inventory_submission_id', $draftIds)->delete();
-                            DB::table('inventory_submissions')->whereIn('id', $draftIds)->delete();
-                        }
                     }
 
                     if (! empty($auditRecords)) {
@@ -179,12 +167,10 @@ class YearLevelController extends Controller
             }
 
             DB::transaction(function () use ($user, $request, $oldLevel, $newLevel, $oldSection) {
-                // Discard unfinished draft submissions for old year level questions
-                if ($oldLevel !== $newLevel) {
-                    $user->discardUnfinishedDraft();
-                }
-
                 $user->year_level = $newLevel;
+                if (! $user->is_irregular) {
+                    $user->inventory_year_level = $newLevel;
+                }
                 $user->year_level_confirmed = true;
                 $user->save();
 

@@ -31,19 +31,25 @@ class AnnouncementTest extends TestCase
         $scheduled = Announcement::factory()->create(['user_id' => $this->admin->id, 'published_at' => now()->addDay()]);
 
         // Draft delete works
-        $this->actingAs($this->admin)->delete(route('announcements.destroy', $draft))
+        $this->actingAs($this->admin)->delete(route('announcements.destroy', $draft), [
+            'confirm_password' => 'password',
+        ])
             ->assertRedirect(route('announcements.index'))
             ->assertSessionHas('status', 'Announcement deleted successfully.');
         $this->assertDatabaseMissing('announcements', ['id' => $draft->id]);
 
         // Published refused
-        $this->actingAs($this->admin)->delete(route('announcements.destroy', $published))
+        $this->actingAs($this->admin)->delete(route('announcements.destroy', $published), [
+            'confirm_password' => 'password',
+        ])
             ->assertRedirect()
             ->assertSessionHas('error');
         $this->assertDatabaseHas('announcements', ['id' => $published->id]);
 
         // Scheduled refused
-        $this->actingAs($this->admin)->delete(route('announcements.destroy', $scheduled))
+        $this->actingAs($this->admin)->delete(route('announcements.destroy', $scheduled), [
+            'confirm_password' => 'password',
+        ])
             ->assertRedirect()
             ->assertSessionHas('error');
         $this->assertDatabaseHas('announcements', ['id' => $scheduled->id]);
@@ -62,7 +68,9 @@ class AnnouncementTest extends TestCase
         $this->assertNull($published->published_at);
 
         // Delete now works
-        $this->actingAs($this->admin)->delete(route('announcements.destroy', $published))
+        $this->actingAs($this->admin)->delete(route('announcements.destroy', $published), [
+            'confirm_password' => 'password',
+        ])
             ->assertSessionHas('status');
         $this->assertDatabaseMissing('announcements', ['id' => $published->id]);
     }
@@ -315,5 +323,93 @@ class AnnouncementTest extends TestCase
         $response->assertSee('Expired Feed Item');
         $response->assertSee('Active Feed Item');
         $response->assertSee('Expired');
+    }
+
+    public function test_guidance_staff_can_manage_only_own_announcements_while_admin_manages_all(): void
+    {
+        $counselorA = User::factory()->create(['role' => 'guidance_counselor', 'is_active' => true]);
+        $counselorB = User::factory()->create(['role' => 'guidance_counselor', 'is_active' => true]);
+
+        // Counselor A creates and publishes their own announcement
+        $this->actingAs($counselorA)->post(route('announcements.store'), [
+            'title' => 'Counselor A Post',
+            'body' => 'Guidance notice from Counselor A.',
+            'status' => 'publish_now',
+        ])->assertRedirect(route('announcements.index'));
+
+        $ownPost = Announcement::where('title', 'Counselor A Post')->firstOrFail();
+        $adminPost = Announcement::factory()->create([
+            'user_id' => $this->admin->id,
+            'title' => 'Admin Official Post',
+            'published_at' => now()->subHour(),
+        ]);
+        $otherPost = Announcement::factory()->create([
+            'user_id' => $counselorB->id,
+            'title' => 'Counselor B Draft',
+            'published_at' => null,
+        ]);
+
+        // UI hides unauthorized Edit/Unpublish/Delete for Counselor A on Admin & Counselor B posts
+        $indexResp = $this->actingAs($counselorA)->get(route('announcements.index'));
+        $indexResp->assertOk();
+        $indexResp->assertSee(route('announcements.edit', $ownPost));
+        $indexResp->assertDontSee(route('announcements.edit', $adminPost));
+        $indexResp->assertDontSee(route('announcements.edit', $otherPost));
+        $indexResp->assertDontSee(route('announcements.unpublish', $adminPost));
+        $indexResp->assertDontSee(route('announcements.destroy', $otherPost));
+
+        $this->actingAs($counselorA)->get(route('announcements.show', $adminPost))
+            ->assertOk()
+            ->assertDontSee('Edit Announcement');
+
+        // Direct HTTP requests by Counselor A on Admin post -> 403
+        $this->actingAs($counselorA)->get(route('announcements.edit', $adminPost))->assertStatus(403);
+        $this->actingAs($counselorA)->put(route('announcements.update', $adminPost), [
+            'title' => 'Hacked',
+            'body' => 'Hacked body',
+            'status' => 'keep',
+        ])->assertStatus(403);
+        $this->actingAs($counselorA)->patch(route('announcements.unpublish', $adminPost))->assertStatus(403);
+        $this->actingAs($counselorA)->delete(route('announcements.destroy', $adminPost), [
+            'confirm_password' => 'password',
+        ])->assertStatus(403);
+
+        // Direct HTTP requests by Counselor A on Counselor B post -> 403
+        $this->actingAs($counselorA)->get(route('announcements.edit', $otherPost))->assertStatus(403);
+        $this->actingAs($counselorA)->put(route('announcements.update', $otherPost), [
+            'title' => 'Hacked B',
+            'body' => 'Hacked body B',
+            'status' => 'keep',
+        ])->assertStatus(403);
+        $this->actingAs($counselorA)->patch(route('announcements.unpublish', $otherPost))->assertStatus(403);
+        $this->actingAs($counselorA)->delete(route('announcements.destroy', $otherPost), [
+            'confirm_password' => 'password',
+        ])->assertStatus(403);
+
+        $this->assertDatabaseHas('announcements', ['id' => $adminPost->id, 'title' => 'Admin Official Post']);
+        $this->assertDatabaseHas('announcements', ['id' => $otherPost->id, 'title' => 'Counselor B Draft']);
+
+        // Counselor A CAN edit, unpublish, and delete their own announcement
+        $this->actingAs($counselorA)->put(route('announcements.update', $ownPost), [
+            'title' => 'Counselor A Updated',
+            'body' => 'Updated body.',
+            'status' => 'keep',
+        ])->assertRedirect(route('announcements.index'));
+        $this->assertSame('Counselor A Updated', $ownPost->fresh()->title);
+
+        $this->actingAs($counselorA)->patch(route('announcements.unpublish', $ownPost))->assertRedirect();
+        $this->assertNull($ownPost->fresh()->published_at);
+
+        $this->actingAs($counselorA)->delete(route('announcements.destroy', $ownPost), [
+            'confirm_password' => 'password',
+        ])->assertRedirect(route('announcements.index'));
+        $this->assertDatabaseMissing('announcements', ['id' => $ownPost->id]);
+
+        // System Admin CAN manage Counselor B's announcement
+        $this->actingAs($this->admin)->get(route('announcements.edit', $otherPost))->assertOk();
+        $this->actingAs($this->admin)->delete(route('announcements.destroy', $otherPost), [
+            'confirm_password' => 'password',
+        ])->assertRedirect(route('announcements.index'));
+        $this->assertDatabaseMissing('announcements', ['id' => $otherPost->id]);
     }
 }

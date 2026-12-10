@@ -155,7 +155,9 @@ class InstitutionSchoolWithProgramsTest extends TestCase
             'close_time' => '17:00',
         ]);
 
-        $response = $this->actingAs($this->admin)->delete(route('institution.departments.destroy', $school->id));
+        $response = $this->actingAs($this->admin)->delete(route('institution.departments.destroy', $school->id), [
+            'confirm_password' => 'password',
+        ]);
 
         $response->assertSessionHasErrors('error');
         $this->assertDatabaseHas('departments', ['id' => $school->id]);

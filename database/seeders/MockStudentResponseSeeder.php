@@ -365,6 +365,8 @@ class MockStudentResponseSeeder extends Seeder
                         'category' => $catName,
                         'item_number' => $item->item_number,
                         'response_value' => $value,
+                        'question_prompt' => $item->prompt,
+                        'prompt_is_reconstructed' => false,
                         'created_at' => $submittedAt,
                         'updated_at' => $submittedAt,
                     ];

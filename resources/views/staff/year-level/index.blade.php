@@ -19,10 +19,15 @@
                 </div>
             @endif
 
-            <!-- Individual Override Section -->
+            <!-- Adjust Student Academic Information Section -->
             <div class="bg-white overflow-hidden shadow-sm sm:rounded-3xl border border-border">
                 <div class="p-4 sm:p-lg border-b border-border bg-muted/30 flex justify-between items-center flex-wrap gap-4">
-                    <h3 class="text-lg font-heading font-semibold text-foreground">Student Directory</h3>
+                    <div>
+                        <h3 class="text-lg font-heading font-semibold text-foreground">Adjust Student Academic Information</h3>
+                        <p class="text-xs text-foreground/70 mt-1">
+                            <strong>Actual Year Level</strong> is the student's current academic year standing. <strong>Inventory Form Year</strong> is the year-level inventory form assigned to the student—advancing an inventory form does not automatically promote a student's actual academic year level.
+                        </p>
+                    </div>
                     
                     <form method="GET" action="{{ route('year-levels.index') }}" class="flex flex-col sm:flex-row flex-wrap gap-2 w-full lg:w-auto" x-data>
                         <select name="year_level" class="input-field py-1.5 w-full sm:w-auto" @change="$el.form.submit()">
@@ -45,10 +50,10 @@
                             <tr>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-foreground/70 uppercase">Student Name</th>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-foreground/70 uppercase">Program/Section</th>
-                                <th class="px-6 py-4 text-left text-xs font-semibold text-foreground/70 uppercase">Year Level</th>
+                                <th class="px-6 py-4 text-left text-xs font-semibold text-foreground/70 uppercase">Actual Year Level</th>
                                 <th class="px-6 py-4 text-left text-xs font-semibold text-foreground/70 uppercase">Status</th>
                                 @if(auth()->user()->isAdmin())
-                                    <th class="px-6 py-4 text-right text-xs font-semibold text-foreground/70 uppercase">Override</th>
+                                    <th class="px-6 py-4 text-right text-xs font-semibold text-foreground/70 uppercase">Manual Adjustment</th>
                                 @endif
                             </tr>
                         </thead>
@@ -72,8 +77,8 @@
                                                     detail: {
                                                         form: form,
                                                         type: 'save',
-                                                        title: 'Override Student Year Level',
-                                                        message: `Are you sure you want to change this student's year level to ${this.selectedLevel}?`,
+                                                        title: 'Adjust Student Academic Information',
+                                                        message: `Are you sure you want to update this student's actual year level to ${this.selectedLevel}?`,
                                                         confirmText: 'Confirm'
                                                     }
                                                 }));
@@ -121,15 +126,20 @@
                                         {{ $student->last_name }}, {{ $student->first_name }} {{ $student->middle_initial }}
                                     </td>
                                     <td data-label="Program / Section" class="px-6 py-4 lg:whitespace-nowrap text-sm text-foreground/80">
-                                        <div>{{ $student->program }} - <span x-text="section">{{ $student->section }}</span></div>
+                                        <div>
+                                            {{ $student->program }}@if($student->section) - <span x-text="section">{{ $student->section }}</span>@elseif($student->is_irregular) <span class="text-muted-foreground">(Irregular)</span>@endif
+                                        </div>
                                         <div x-show="!sectionMatches" style="{{ $student->sectionMatchesYearLevel() ? 'display: none;' : '' }}" class="mt-1">
                                             <span class="inline-flex items-center px-2 py-0.5 rounded text-[11px] font-medium bg-amber-100 text-amber-800 border border-amber-200">
                                                 Section doesn't match year level
                                             </span>
                                         </div>
                                     </td>
-                                    <td data-label="Year Level" class="px-6 py-4 lg:whitespace-nowrap text-sm text-foreground font-medium">
+                                    <td data-label="Actual Year Level" class="px-6 py-4 lg:whitespace-nowrap text-sm text-foreground font-medium">
                                         <span x-text="currentLevel">{{ $student->year_level ?? 'None' }}</span>
+                                        @if($student->inventory_year_level && $student->inventory_year_level !== $student->year_level)
+                                            <span class="block text-xs font-normal text-foreground/60">Inventory Form: {{ $student->inventory_year_level }} Year</span>
+                                        @endif
                                     </td>
                                     <td data-label="Status" class="px-6 py-4 lg:whitespace-nowrap">
                                         @if($student->year_level_confirmed)
@@ -139,7 +149,7 @@
                                         @endif
                                     </td>
                                     @if(auth()->user()->isAdmin())
-                                    <td data-label="Override" class="px-6 py-4 lg:whitespace-nowrap text-right text-sm">
+                                    <td data-label="Manual Adjustment" class="px-6 py-4 lg:whitespace-nowrap text-right text-sm">
                                         <form method="POST" action="{{ route('year-levels.override', $student) }}" 
                                               @submit.prevent="submitOverride($event)" 
                                               class="flex flex-wrap items-center justify-end gap-2">

@@ -71,7 +71,7 @@
                     <div :class="filtersOpen ? 'block' : 'hidden sm:block'" class="w-full sm:w-[190px] shrink-0 relative">
                         <select name="status" @change="$refs.filterForm.submit()" class="w-full h-9 sm:h-10 appearance-none pl-2.5 sm:pl-3 pr-7 sm:pr-8 border-border focus:border-primary focus:ring-primary rounded-xl text-xs sm:text-sm shadow-2xs text-foreground/80 bg-white font-medium">
                             <option value="active" {{ request('status', 'active') === 'active' ? 'selected' : '' }}>Active students</option>
-                            <option value="archived" {{ request('status') === 'archived' ? 'selected' : '' }}>Archived students</option>
+                            <option value="archived" {{ request('status') === 'archived' ? 'selected' : '' }}>Deactivated accounts</option>
                             <option value="all" {{ request('status') === 'all' ? 'selected' : '' }}>All accounts</option>
                         </select>
                         <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 sm:px-2.5 text-foreground/40">
@@ -150,7 +150,7 @@
                         <select name="submission_status" @change="$refs.filterForm.submit()" class="w-full h-9 sm:h-10 appearance-none pl-2.5 sm:pl-3 pr-7 sm:pr-8 border-border focus:border-primary focus:ring-primary rounded-xl text-xs sm:text-sm shadow-2xs text-foreground/80 bg-white font-medium">
                             <option value="">All submissions</option>
                             <option value="submitted" {{ request('submission_status') === 'submitted' ? 'selected' : '' }}>Submitted (A.Y. {{ $academicYear ?? 'Current' }})</option>
-                            <option value="pending" {{ request('submission_status') === 'pending' ? 'selected' : '' }}>Pending (A.Y. {{ $academicYear ?? 'Current' }})</option>
+                            <option value="pending" {{ request('submission_status') === 'pending' ? 'selected' : '' }}>Not Yet Submitted (A.Y. {{ $academicYear ?? 'Current' }})</option>
                         </select>
                         <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 sm:px-2.5 text-foreground/40">
                             <svg class="h-3.5 w-3.5 sm:h-4 sm:w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -204,6 +204,8 @@
                                     <span class="text-[14px] font-medium text-foreground/85">
                                         @if($student->section)
                                             {{ $progCode }} {{ $student->section }}
+                                        @elseif($student->is_irregular)
+                                            {{ $progCode }} <span class="text-xs font-medium text-warning-foreground">(Irregular)</span>
                                         @else
                                             {{ $progCode }} <span class="text-foreground/40 font-normal">—</span>
                                         @endif
@@ -218,7 +220,7 @@
                                     @else
                                         <span class="inline-flex items-center gap-1.5 text-xs font-medium text-warning-foreground">
                                             <span class="w-2 h-2 rounded-full bg-amber-500"></span>
-                                            Pending
+                                            Not Yet Submitted
                                         </span>
                                     @endif
                                 </td>

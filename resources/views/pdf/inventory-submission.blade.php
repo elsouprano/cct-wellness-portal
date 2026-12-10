@@ -95,7 +95,7 @@
 </head>
 <body>
     <div class="footer">
-        Submitted at: {{ $submission->submitted_at ? $submission->submitted_at->format('F d, Y h:i A') : 'Incomplete' }} | Page <span class="page-number"></span>
+        Submitted at: {{ $submission->submitted_at ? $submission->submitted_at->format('F d, Y h:i A') : 'Draft (Not Yet Submitted)' }} | Page <span class="page-number"></span>
     </div>
 
     <div class="header text-center">
@@ -103,12 +103,12 @@
         <h2 class="mb-1">CCT Guidance and Counseling Services Unit</h2>
         <h1 class="mb-1">Student Individual Inventory</h1>
         @php
-            $rawYearLevel = trim((string) ($submission->user?->year_level ?? ''));
+            $rawYearLevel = trim((string) ($submission->year_level ?: ($submission->user?->year_level ?? '')));
             $yearLevelLabel = $rawYearLevel !== ''
                 ? (str_contains(strtolower($rawYearLevel), 'year') ? $rawYearLevel : $rawYearLevel . ' Year')
                 : 'N/A';
         @endphp
-        <p>Academic Year: <strong>{{ $submission->academic_year }}</strong> | Year Level: <strong>{{ $yearLevelLabel }}</strong></p>
+        <p>Academic Year: <strong>{{ $submission->academic_year }}</strong> | Inventory Form Year: <strong>{{ $yearLevelLabel }}</strong></p>
     </div>
 
     <div class="section-title">Student Information</div>
@@ -129,7 +129,7 @@
                 @endif
             </td>
             <th>Section</th>
-            <td>{{ $submission->user?->section ?? 'N/A' }}</td>
+            <td>{{ $submission->user?->section ?? ($submission->user?->is_irregular ? 'Irregular (No Fixed Section)' : 'N/A') }}</td>
         </tr>
         <tr>
             <th>Email</th>
@@ -174,7 +174,7 @@
     <div class="page-break"></div>
 
     <div class="header text-center">
-        <h2 class="mb-1">Computed Scores</h2>
+        <h2 class="mb-1">Assessment Results &amp; Scores</h2>
         <p>Student: {{ $submission->user?->last_name ?? 'N/A' }}, {{ $submission->user?->first_name ?? 'N/A' }} | ID: {{ $submission->user?->student_id ?? 'N/A' }}</p>
     </div>
 

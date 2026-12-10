@@ -48,7 +48,7 @@ class FlagSettingController extends Controller
         $methodDefinitions = [
             'speed' => [
                 'title' => 'Unusually Fast Response Detection',
-                'description' => 'Detects student submissions completed with an average time per item below reading feasibility. Submissions without reliable timing data are safely identified without penalty.',
+                'description' => 'Checks whether a student finishes too quickly to have read the questions carefully (average seconds per item). Lowering this value flags fewer submissions; raising it flags more fast completions. Submissions without timing data are safely skipped.',
                 'default' => '1.5 seconds per question',
                 'key' => 'seconds_per_item_threshold',
                 'unit' => 'seconds/item',
@@ -57,8 +57,8 @@ class FlagSettingController extends Controller
                 'step' => '0.1',
             ],
             'straight_line' => [
-                'title' => 'Straightlining Detection',
-                'description' => 'Detects respondents who repeatedly select identical answers across applicable question rating batteries (minimum 5 items). Non-rating demographic questions are safely excluded.',
+                'title' => 'Same Answer Repeatedly Detection',
+                'description' => 'Checks whether a student picks the exact same answer repeatedly across rating sections (minimum 5 items). Raising this percentage requires more repetition before flagging; lowering it flags moderate repetition. Demographic items are excluded.',
                 'default' => '90% identical answers',
                 'key' => 'percentage_threshold',
                 'unit' => '%',
@@ -68,7 +68,7 @@ class FlagSettingController extends Controller
             ],
             'contradiction' => [
                 'title' => 'Contradictory Answer Detection',
-                'description' => 'Detects logically conflicting or reverse-coded responses using explicitly documented question relationships in the Question Bank. Unpaired questions are never guessed.',
+                'description' => 'Checks whether paired reverse-coded questions have conflicting answers. Raising this percentage allows larger differences before flagging; lowering it flags smaller inconsistencies. Unpaired questions are never guessed.',
                 'default' => '75% deviation spread',
                 'key' => 'spread_percentage',
                 'unit' => '%',

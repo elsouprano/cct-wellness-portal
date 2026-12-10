@@ -239,8 +239,12 @@ class StudentInformationSheetSchema
         return $merged;
     }
 
-    public static function validationRules(): array
+    public static function validationRules(?User $user = null): array
     {
+        $sectionRules = ($user && $user->is_irregular)
+            ? ['nullable', 'string', 'max:60']
+            : ['required', 'string', 'max:60'];
+
         return [
             // Part 1: Personal Data
             'sis.nickname' => ['required', 'string', 'max:100'],
@@ -255,7 +259,7 @@ class StudentInformationSheetSchema
             'sis.religion' => ['required', 'string', 'max:100'],
             'sis.course' => ['required', 'string', 'max:200'],
             'sis.student_number' => ['required', 'string', 'max:60'],
-            'sis.section' => ['required', 'string', 'max:60'],
+            'sis.section' => $sectionRules,
             'sis.type_of_student' => ['required', Rule::in(self::STUDENT_TYPES)],
             'sis.school_year_admitted' => ['required', 'string', 'max:50'],
             'sis.phone' => ['required', 'regex:/^[0-9]{11}\z/'],

@@ -1,6 +1,6 @@
 @php
     $backRoute = $isCounselorView ? route('my-activity.index') : route('activity-logs.index');
-    $backLabel = $isCounselorView ? 'Back to My activity' : 'Back to Activity Logs';
+    $backLabel = $isCounselorView ? 'Back to My Activity' : 'Back to Activity Logs';
     $formattedChanges = $activityLog->formattedChanges();
 @endphp
 

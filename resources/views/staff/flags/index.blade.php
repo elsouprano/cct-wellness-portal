@@ -92,7 +92,7 @@
                         <select name="flag_type" class="input-field w-full text-xs py-2 px-3">
                             <option value="all" {{ $flagType === 'all' || !$flagType ? 'selected' : '' }}>All Flag Types</option>
                             <option value="speed" {{ $flagType === 'speed' ? 'selected' : '' }}>Fast Completion (Speed)</option>
-                            <option value="straight_line" {{ $flagType === 'straight_line' ? 'selected' : '' }}>Repetitive Answers (Straightlining)</option>
+                            <option value="straight_line" {{ $flagType === 'straight_line' ? 'selected' : '' }}>Same Answer Repeatedly</option>
                             <option value="contradiction" {{ $flagType === 'contradiction' ? 'selected' : '' }}>Contradictory Answers</option>
                             <option value="dass21_severe" {{ $flagType === 'dass21_severe' ? 'selected' : '' }}>DASS-21 Severe / Extreme</option>
                         </select>

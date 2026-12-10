@@ -12,6 +12,48 @@ function getCssToken(name, fallback) {
     return value || fallback;
 }
 
+window.academicYearField = function (initialValue = '') {
+    return {
+        value: String(initialValue ?? ''),
+        error: '',
+        sanitize(el) {
+            let v = (el.value || '').replace(/[^0-9-]/g, '');
+            const firstHyphen = v.indexOf('-');
+            if (firstHyphen !== -1) {
+                v = v.slice(0, firstHyphen + 1) + v.slice(firstHyphen + 1).replace(/-/g, '');
+            }
+            v = v.slice(0, 9);
+            this.value = v;
+            el.value = v;
+            this.validate(el, false);
+        },
+        validate(el, showOnEmpty = true) {
+            const v = (this.value || '').trim();
+            if (!v) {
+                this.error = showOnEmpty ? 'Academic year is required (e.g. 2026-2027).' : '';
+                el.setCustomValidity(this.error);
+                return this.error === '';
+            }
+            const match = /^(\d{4})-(\d{4})$/.exec(v);
+            if (!match) {
+                this.error = 'Academic year must be in YYYY-YYYY format (e.g. 2026-2027).';
+                el.setCustomValidity(this.error);
+                return false;
+            }
+            const startYear = parseInt(match[1], 10);
+            const endYear = parseInt(match[2], 10);
+            if (endYear !== startYear + 1) {
+                this.error = 'The ending year must be exactly one year after the starting year (e.g. 2026-2027).';
+                el.setCustomValidity(this.error);
+                return false;
+            }
+            this.error = '';
+            el.setCustomValidity('');
+            return true;
+        },
+    };
+};
+
 /**
  * Reusable client-side paginator for small server-rendered collections.
  * Syncs ?page= and ?limit= with URL query params and handles back/forward navigation.

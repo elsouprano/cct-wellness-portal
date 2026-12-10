@@ -94,7 +94,7 @@ class RegistrationReviewModalTest extends TestCase
             'department' => $departmentId,
             'program_id' => $programId,
             'year_level' => '1st',
-            'section' => '1-A',
+            'section' => '1-1',
             'contact_number' => '09171234567',
             'address_line1' => 'Blk 1 Lot 2 Sunshine Homes',
             'city' => 'Tagaytay City',

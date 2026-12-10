@@ -318,37 +318,49 @@ class InstitutionController extends Controller
 
     public function storeAcademicYear(Request $request, StudentPromotionService $promotionService)
     {
+        $label = $this->validateAcademicYearLabel($request);
         $request->validate([
-            'label' => 'required|string|max:50|unique:academic_years',
             'set_as_current' => 'nullable|boolean',
         ]);
 
         $setAsCurrent = $request->boolean('set_as_current');
 
         if ($setAsCurrent) {
-            $tempYear = new AcademicYear(['label' => $request->label]);
+            $tempYear = new AcademicYear(['label' => $label]);
             if (! $tempYear->canBeSetActive()) {
                 return redirect()->route('institution.index')->withErrors([
-                    'error' => "Cannot set '{$request->label}' as active: only a later academic year can be activated."
+                    'error' => "Cannot set '{$label}' as active: only a later academic year can be activated."
                 ]);
+            }
+
+            $passwordMiddleware = app(\App\Http\Middleware\RequireActionPasswordConfirmation::class);
+            $authError = null;
+            $passwordResponse = $passwordMiddleware->handle($request, function () use (&$authError) {
+                return response()->noContent();
+            }, 'institution.academic_year.activate');
+
+            if ($passwordResponse->getStatusCode() !== 204) {
+                return $passwordResponse;
             }
         }
 
         $promotedCount = 0;
         $academicYear = null;
 
-        DB::transaction(function () use ($request, $setAsCurrent, &$academicYear, &$promotedCount, $promotionService) {
+        DB::transaction(function () use ($label, $setAsCurrent, &$academicYear) {
             if ($setAsCurrent) {
                 AcademicYear::where('is_current', true)->update(['is_current' => false]);
             }
 
             $academicYear = AcademicYear::create([
-                'label' => $request->label,
+                'label' => $label,
                 'is_current' => $setAsCurrent,
             ]);
 
             if ($setAsCurrent) {
-                $promotedCount = $promotionService->promoteStudentsToNextYearLevel(auth()->id());
+                User::where('role', 'student')
+                    ->where('is_active', true)
+                    ->update(['needs_section_confirmation' => true]);
             }
 
             app(\App\Services\ActivityLogService::class)->log(
@@ -364,10 +376,7 @@ class InstitutionController extends Controller
         $this->clearAcademicYearCaches();
 
         if ($setAsCurrent) {
-            $message = "Academic Year '{$academicYear->label}' created and set as active.";
-            if ($promotedCount > 0) {
-                $message .= " {$promotedCount} students were automatically promoted to their next year level.";
-            }
+            $message = "Academic Year '{$academicYear->label}' created and set as active. Students will be prompted to confirm their academic information on next login.";
         } else {
             $message = 'Academic Year created successfully.';
         }
@@ -383,9 +392,8 @@ class InstitutionController extends Controller
             ]);
         }
 
-        $request->validate(['label' => 'required|string|max:50|unique:academic_years,label,' . $academic_year->id]);
         $oldLabel = $academic_year->label;
-        $newLabel = trim($request->label);
+        $newLabel = $this->validateAcademicYearLabel($request, $academic_year->id);
 
         DB::transaction(function () use ($academic_year, $oldLabel, $newLabel) {
             $academic_year->update(['label' => $newLabel]);
@@ -410,6 +418,42 @@ class InstitutionController extends Controller
         AnalyticsController::clearCache();
 
         return redirect()->route('institution.index')->with('status', 'Academic Year updated successfully.');
+    }
+
+    private function validateAcademicYearLabel(Request $request, ?int $ignoreId = null): string
+    {
+        $trimmedLabel = trim((string) $request->input('label', ''));
+        $request->merge(['label' => $trimmedLabel]);
+
+        $uniqueRule = 'unique:academic_years,label' . ($ignoreId !== null ? ',' . $ignoreId : '');
+
+        $validated = $request->validate(
+            [
+                'label' => [
+                    'required',
+                    'string',
+                    'regex:/^\d{4}-\d{4}$/',
+                    $uniqueRule,
+                    function (string $attribute, mixed $value, \Closure $fail): void {
+                        if (! preg_match('/^(\d{4})-(\d{4})$/', (string) $value, $matches)) {
+                            return;
+                        }
+
+                        $startYear = (int) $matches[1];
+                        $endYear = (int) $matches[2];
+
+                        if ($endYear !== $startYear + 1) {
+                            $fail('The ending year must be exactly one year after the starting year (e.g. 2026-2027).');
+                        }
+                    },
+                ],
+            ],
+            [
+                'label.regex' => 'Academic year must be in YYYY-YYYY format (e.g. 2026-2027).',
+            ]
+        );
+
+        return $validated['label'];
     }
 
     public function destroyAcademicYear(AcademicYear $academic_year)
@@ -472,7 +516,7 @@ class InstitutionController extends Controller
         return redirect()->route('institution.index', ['archived' => 1])->with('status', "Academic Year '{$academic_year->label}' restored successfully.");
     }
 
-    public function setCurrentAcademicYear(Request $request, AcademicYear $academic_year, StudentPromotionService $promotionService)
+    public function setCurrentAcademicYear(Request $request, AcademicYear $academic_year)
     {
         if ($academic_year->is_current) {
             return redirect()->route('institution.index')->with('info', "Academic Year '{$academic_year->label}' is already the active academic year.");
@@ -493,38 +537,35 @@ class InstitutionController extends Controller
         $request->validate([
             'confirmed' => ['required', 'accepted'],
         ], [
-            'confirmed.accepted' => 'You must check the confirmation box to activate this academic year and promote students.',
+            'confirmed.accepted' => 'You must check the confirmation box to activate this academic year.',
             'confirmed.required' => 'Confirmation is required to activate an academic year.',
         ]);
 
-        $promotedCount = 0;
-
-        DB::transaction(function () use ($academic_year, &$promotedCount, $promotionService) {
+        DB::transaction(function () use ($academic_year) {
             AcademicYear::where('is_current', true)->update(['is_current' => false]);
             $academic_year->update(['is_current' => true]);
 
-            $promotedCount = $promotionService->promoteStudentsToNextYearLevel(auth()->id());
+            User::where('role', 'student')
+                ->where('is_active', true)
+                ->update(['needs_section_confirmation' => true]);
 
             app(\App\Services\ActivityLogService::class)->log(
                 action: 'institution.academic_year_activated',
                 module: 'Institution Management',
-                description: "Set active academic year to '{$academic_year->label}' ({$promotedCount} students promoted).",
+                description: "Set active academic year to '{$academic_year->label}'.",
                 subject: $academic_year,
                 oldValues: ['is_current' => false],
-                newValues: ['is_current' => true, 'promoted_count' => $promotedCount],
+                newValues: ['is_current' => true],
                 critical: true,
             );
         });
 
         $this->clearAcademicYearCaches();
 
-        if ($promotedCount > 0) {
-            $status = "Active Academic Year has been set to {$academic_year->label}. {$promotedCount} students were automatically promoted to their next year level.";
-        } else {
-            $status = 'Active Academic Year has been set.';
-        }
-
-        return redirect()->route('institution.index')->with('status', $status);
+        return redirect()->route('institution.index')->with(
+            'status',
+            "Active Academic Year has been set to {$academic_year->label}. Students will be prompted to confirm their academic information upon their next login."
+        );
     }
 
     private function clearInstitutionCaches(): void

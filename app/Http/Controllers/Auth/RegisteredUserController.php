@@ -38,6 +38,19 @@ class RegisteredUserController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        $isIrregularInput = $request->input('is_irregular', '0');
+        $isIrregular = $isIrregularInput === '1' || $isIrregularInput === 1 || $isIrregularInput === true;
+
+        if (! $isIrregular && $request->has('section')) {
+            $request->merge([
+                'section' => trim((string) $request->input('section', '')),
+            ]);
+        }
+
+        $sectionRules = $isIrregular
+            ? ['nullable', 'string', 'max:255']
+            : ['required', 'string', 'max:255', 'regex:/^1-\w+$/'];
+
         $request->validate([
             'first_name' => ['required', 'string', 'max:255'],
             'middle_initial' => ['nullable', 'string', 'max:255'],
@@ -58,7 +71,8 @@ class RegisteredUserController extends Controller
                     }
                 },
             ],
-            'section' => ['required', 'string', 'max:255', 'regex:/^1-\w+$/'],
+            'is_irregular' => ['nullable', 'in:0,1'],
+            'section' => $sectionRules,
             'contact_number' => ['required', 'string', 'max:255'],
             'address_line1' => ['required', 'string', 'max:255'],
             'city' => ['required', 'string', 'max:255'],
@@ -70,10 +84,12 @@ class RegisteredUserController extends Controller
         ]);
 
         $program = \App\Models\Program::find($request->program_id);
-        $yearLevel = $request->input('year_level') ?: '1st';
+        $yearLevel = $isIrregular ? null : ($request->input('year_level') ?: '1st');
+        $section = $isIrregular ? null : $request->section;
+        $currentAcademicYearId = \App\Models\AcademicYear::where('is_current', true)->value('id');
 
         $user = null;
-        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $program, $yearLevel, &$user) {
+        \Illuminate\Support\Facades\DB::transaction(function () use ($request, $program, $yearLevel, $section, $isIrregular, $currentAcademicYearId, &$user) {
             $user = User::forceCreate([
                 'first_name' => $request->first_name,
                 'middle_initial' => $request->middle_initial,
@@ -82,7 +98,7 @@ class RegisteredUserController extends Controller
                 'gender' => $request->gender,
                 'program_id' => $request->program_id,
                 'program' => $program ? $program->code : '',
-                'section' => $request->section,
+                'section' => $section,
                 'contact_number' => $request->contact_number,
                 'address_line1' => $request->address_line1,
                 'city' => $request->city,
@@ -93,18 +109,24 @@ class RegisteredUserController extends Controller
                 'student_id' => $request->student_id,
                 'password' => Hash::make($request->password),
                 'year_level' => $yearLevel,
-                'year_level_confirmed' => true,
+                'is_irregular' => $isIrregular,
+                'inventory_year_level' => $isIrregular ? null : $yearLevel,
+                'needs_section_confirmation' => $isIrregular,
+                'year_level_confirmed' => ! $isIrregular,
+                'confirmed_academic_year_id' => $isIrregular ? null : $currentAcademicYearId,
             ]);
 
-            YearLevelAuditLog::create([
-                'user_id' => $user->id,
-                'actor_id' => $user->id,
-                'action' => 'registration',
-                'old_year_level' => null,
-                'new_year_level' => $yearLevel,
-                'old_section' => null,
-                'new_section' => $request->section,
-            ]);
+            if (! $isIrregular) {
+                YearLevelAuditLog::create([
+                    'user_id' => $user->id,
+                    'actor_id' => $user->id,
+                    'action' => 'registration',
+                    'old_year_level' => null,
+                    'new_year_level' => $yearLevel,
+                    'old_section' => null,
+                    'new_section' => $section,
+                ]);
+            }
         });
 
         Auth::login($user);

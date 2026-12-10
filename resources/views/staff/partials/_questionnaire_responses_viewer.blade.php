@@ -147,7 +147,8 @@
         $maxPromptLen = 0;
         foreach ($catResponses as $rItem) {
             $qItem = $rItem->questionItem ?? $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
-            $maxPromptLen = max($maxPromptLen, mb_strlen((string) ($qItem?->prompt ?? '')));
+            $resolvedItemPrompt = $rItem->resolvePrompt($qItem?->prompt, '');
+            $maxPromptLen = max($maxPromptLen, mb_strlen((string) $resolvedItemPrompt['prompt']));
         }
 
         if ($isMatrix) {
@@ -686,7 +687,9 @@
                                 @foreach($responses as $itemIdx => $response)
                                     @php
                                         $questionItem = $response->questionItem ?? $categoryConfig?->questionItems->firstWhere('item_number', $response->item_number);
-                                        $questionPrompt = $questionItem?->prompt ?? 'Question prompt not found';
+                                        $resolvedPrompt = $response->resolvePrompt($questionItem?->prompt, 'Question prompt not found');
+                                        $questionPrompt = $resolvedPrompt['prompt'];
+                                        $promptIsReconstructed = $resolvedPrompt['is_reconstructed'];
                                         $rawSubcatName = $questionItem?->subcategory?->name;
                                         $subcatName = $rawSubcatName
                                             ? ((str_contains($rawSubcatName, '_') || strtolower($rawSubcatName) === $rawSubcatName)
@@ -775,6 +778,11 @@
                                                         <p class="text-[13px] font-medium text-foreground leading-snug break-words">
                                                             {{ $questionPrompt }}
                                                         </p>
+                                                        @if($promptIsReconstructed)
+                                                            <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Legacy response recorded before question-prompt snapshots; wording shown is reconstructed from the Question Library.">
+                                                                Reconstructed from Question Library
+                                                            </span>
+                                                        @endif
                                                         @if($subcatName)
                                                             <span class="inline-block mt-0.5 px-1.5 py-0 rounded-token-sm bg-surface-subtle border border-border/70 text-[10px] font-semibold text-muted-foreground">
                                                                 {{ $subcatName }}
@@ -851,6 +859,11 @@
                                                         <p class="text-[13px] sm:text-sm font-semibold text-foreground leading-snug break-words">
                                                             {{ $questionPrompt }}
                                                         </p>
+                                                        @if($promptIsReconstructed)
+                                                            <span class="inline-block mt-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200" title="Legacy response recorded before question-prompt snapshots; wording shown is reconstructed from the Question Library.">
+                                                                Reconstructed from Question Library
+                                                            </span>
+                                                        @endif
                                                         @if($subcatName)
                                                             <span class="inline-block mt-0.5 px-1.5 py-0 rounded-token-sm bg-surface-subtle border border-border/70 text-[10px] font-semibold text-muted-foreground">
                                                                 {{ $subcatName }}

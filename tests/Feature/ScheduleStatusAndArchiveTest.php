@@ -170,14 +170,14 @@ class ScheduleStatusAndArchiveTest extends TestCase
         $activeResponse = $this->actingAs($this->admin)->get(route('schedules.index'));
         $activeResponse->assertStatus(200);
         $activeResponse->assertSee('Active (1)');
-        $activeResponse->assertSee('Archived (1)');
+        $activeResponse->assertSee('Closed (1)');
         $activeResponse->assertSee('Upcoming');
         $activeResponse->assertDontSee('>Delete<', false);
 
-        // Archived View (?archived=1)
+        // Closed View (?archived=1)
         $archivedResponse = $this->actingAs($this->admin)->get(route('schedules.index', ['archived' => 1]));
         $archivedResponse->assertStatus(200);
-        $archivedResponse->assertSee('Archived');
+        $archivedResponse->assertSee('Closed');
         $archivedResponse->assertSee('Closed on');
         $archivedResponse->assertDontSee('>Edit<', false);
     }
