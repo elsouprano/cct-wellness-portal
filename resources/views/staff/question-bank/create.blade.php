@@ -197,6 +197,33 @@
 
                                         </div>
 
+                                        <!-- Per-Question Custom Options (Multiple Choice Only) -->
+                                        <div x-show="scaleType === 'multiple_choice_unscored'" x-cloak class="mt-4 pt-3 border-t border-border/60">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <label class="inline-flex items-center gap-2 text-xs font-medium text-foreground/80 cursor-pointer select-none">
+                                                    <input type="checkbox"
+                                                           x-model="item.useCustomOptions"
+                                                           @change="if (!item.useCustomOptions) { item.options = ''; }"
+                                                           class="rounded border-border text-primary focus:ring-primary">
+                                                    <span>Use custom options for this question</span>
+                                                </label>
+                                                <span x-show="!item.useCustomOptions" class="text-xs text-foreground/50">
+                                                    Inherits category Default Options
+                                                </span>
+                                            </div>
+                                            <div x-show="item.useCustomOptions" x-cloak class="mt-2.5">
+                                                <label :for="'items_' + index + '_options'" class="block text-xs font-semibold text-foreground/50 tracking-wider uppercase mb-1">
+                                                    Custom Options <span class="font-normal normal-case text-foreground/50">(enter one option per line)</span>
+                                                </label>
+                                                <textarea :id="'items_' + index + '_options'"
+                                                          x-model="item.options"
+                                                          :name="'items['+index+'][options]'"
+                                                          rows="3"
+                                                          placeholder="e.g.&#10;Option A&#10;Option B&#10;Option C"
+                                                          class="block w-full rounded-xl border-primary/20 shadow-sm focus:border-primary focus:ring focus:ring-primary focus:ring-opacity-20 transition-all text-sm py-2 px-3"></textarea>
+                                            </div>
+                                        </div>
+
                                     </div>
                                 </template>
                                 

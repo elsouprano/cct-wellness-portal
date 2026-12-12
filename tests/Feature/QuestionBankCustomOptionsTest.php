@@ -432,4 +432,135 @@ class QuestionBankCustomOptionsTest extends TestCase
             'raw_score' => 1,
         ]);
     }
+
+    public function test_create_and_edit_views_render_per_question_custom_options_controls_and_populate_existing_options(): void
+    {
+        $createResponse = $this->actingAs($this->admin)
+            ->get(route('question-bank.create'));
+
+        $createResponse->assertOk();
+        $createResponse->assertSee('x-show="scaleType === \'multiple_choice_unscored\'"', false);
+        $createResponse->assertSee('x-model="item.useCustomOptions"', false);
+        $createResponse->assertSee('x-model="item.options"', false);
+        $createResponse->assertSee(':name="\'items[\'+index+\'][options]\'"', false);
+        $createResponse->assertSee('if (!item.useCustomOptions) { item.options = \'\'; }', false);
+
+        $category = QuestionCategory::create([
+            'academic_year_id' => $this->ay->id,
+            'year_level' => '1st',
+            'name' => 'ui_custom_opts',
+            'display_name' => 'UI Custom Options',
+            'display_order' => 1,
+            'scale_type' => 'multiple_choice_unscored',
+            'default_options' => ['Always', 'Never'],
+        ]);
+
+        QuestionItem::create([
+            'question_category_id' => $category->id,
+            'item_number' => 1,
+            'prompt' => 'Inherited item',
+            'options' => null,
+        ]);
+
+        QuestionItem::create([
+            'question_category_id' => $category->id,
+            'item_number' => 2,
+            'prompt' => 'Custom item',
+            'options' => ['Yes', 'No'],
+        ]);
+
+        $editResponse = $this->actingAs($this->admin)
+            ->get(route('question-bank.edit', $category));
+
+        $editResponse->assertOk();
+        $editResponse->assertSee('x-show="scaleType === \'multiple_choice_unscored\'"', false);
+        $editResponse->assertSee('x-model="item.useCustomOptions"', false);
+        $editResponse->assertSee('x-model="item.options"', false);
+        $editResponse->assertSee(':name="\'items[\'+index+\'][options]\'"', false);
+        $editResponse->assertSee(':disabled="isLocked"', false);
+        $editResponse->assertSee(':readonly="isLocked"', false);
+        $editResponse->assertSee('if (!item.useCustomOptions && !isLocked) { item.options = \'\'; }', false);
+        $editResponse->assertSee('isLocked: false', false);
+        $editResponse->assertSee('"options":["Yes","No"]', false);
+        $editResponse->assertSee('"options":null', false);
+    }
+
+    public function test_disabling_custom_options_on_update_clears_item_options_and_inherits_defaults(): void
+    {
+        $category = QuestionCategory::create([
+            'academic_year_id' => $this->ay->id,
+            'year_level' => '1st',
+            'name' => 'toggle_custom_opts',
+            'display_name' => 'Toggle Custom Options',
+            'display_order' => 1,
+            'scale_type' => 'multiple_choice_unscored',
+            'default_options' => ['Opt 1', 'Opt 2'],
+        ]);
+
+        $item1 = QuestionItem::create([
+            'question_category_id' => $category->id,
+            'item_number' => 1,
+            'prompt' => 'Previously custom item',
+            'options' => ['Custom 1', 'Custom 2'],
+        ]);
+
+        $item2 = QuestionItem::create([
+            'question_category_id' => $category->id,
+            'item_number' => 2,
+            'prompt' => 'Kept custom item',
+            'options' => ['A', 'B'],
+        ]);
+
+        // Unchecking custom options clears item.options to '' on submit
+        $this->actingAs($this->admin)
+            ->put(route('question-bank.update', $category), [
+                'name' => 'toggle_custom_opts',
+                'display_name' => 'Toggle Custom Options',
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'instructions' => 'Answer.',
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Opt 1\nOpt 2",
+                'items' => [
+                    ['id' => $item1->id, 'item_number' => 1, 'prompt' => 'Previously custom item', 'options' => ''],
+                    ['id' => $item2->id, 'item_number' => 2, 'prompt' => 'Kept custom item', 'options' => "A\nB"],
+                ],
+            ])
+            ->assertRedirect(route('question-bank.index'));
+
+        $item1->refresh();
+        $item2->refresh();
+
+        $this->assertNull($item1->options);
+        $this->assertSame(['Opt 1', 'Opt 2'], $item1->effectiveOptions());
+        $this->assertSame(['A', 'B'], $item2->options);
+        $this->assertSame(['A', 'B'], $item2->effectiveOptions());
+
+        // Editing category default_options does not overwrite item 2's custom options
+        $this->actingAs($this->admin)
+            ->put(route('question-bank.update', $category), [
+                'name' => 'toggle_custom_opts',
+                'display_name' => 'Toggle Custom Options',
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'instructions' => 'Answer.',
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Updated 1\nUpdated 2",
+                'items' => [
+                    ['id' => $item1->id, 'item_number' => 1, 'prompt' => 'Previously custom item', 'options' => ''],
+                    ['id' => $item2->id, 'item_number' => 2, 'prompt' => 'Kept custom item', 'options' => "A\nB"],
+                ],
+            ])
+            ->assertRedirect(route('question-bank.index'));
+
+        $item1->refresh();
+        $item2->refresh();
+
+        $this->assertNull($item1->options);
+        $this->assertSame(['Updated 1', 'Updated 2'], $item1->effectiveOptions());
+        $this->assertSame(['A', 'B'], $item2->options);
+        $this->assertSame(['A', 'B'], $item2->effectiveOptions());
+    }
 }
