@@ -302,20 +302,6 @@ class InventorySubmissionController extends Controller
 
         $counselingGuidance = \App\Support\CounselingGuidanceHelper::summarize($submission);
 
-        $studentName = $submission->user
-            ? trim("{$submission->user->first_name} {$submission->user->last_name}")
-            : 'a student';
-
-        app(\App\Services\ActivityLogService::class)->log(
-            action: 'inventory.reviewed',
-            module: 'Inventory Management',
-            description: "Viewed student inventory record for {$studentName} (A.Y. {$submission->academic_year}).",
-            subject: $submission,
-            newValues: [
-                'academic_year' => $submission->academic_year,
-            ],
-        );
-
         return view('staff.inventory.show', compact(
             'submission',
             'scoresByCategory',

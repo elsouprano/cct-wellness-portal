@@ -37,8 +37,8 @@
                         <img src="{{ asset('images/guidance-logo.png') }}" alt="City College of Tagaytay Guidance Seal" width="36" height="36" class="w-full h-full object-contain" />
                     </div>
                     <div class="leading-tight min-w-0">
-                        <span class="block font-heading font-bold text-base sm:text-lg text-foreground tracking-tight group-hover:text-primary transition-colors truncate">
-                            CCT Wellness Portal
+                        <span class="block font-heading font-bold text-sm sm:text-base text-foreground tracking-tight group-hover:text-primary transition-colors truncate">
+                            Student Individual Inventory Management System
                         </span>
                         <span class="hidden sm:block text-xs font-medium text-muted-foreground">
                             Guidance &amp; Counseling Services Unit

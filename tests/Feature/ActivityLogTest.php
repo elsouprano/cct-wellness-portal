@@ -210,15 +210,12 @@ class ActivityLogTest extends TestCase
             'is_reviewed' => false,
         ]);
 
-        // Staff reviews submission
+        // Opening a submission show page no longer creates an inventory.reviewed view-noise log
         $this->actingAs($this->counselor)
             ->get(route('staff.inventory.show', $submission))
             ->assertOk();
 
-        $reviewLog = ActivityLog::where('action', 'inventory.reviewed')->first();
-        $this->assertNotNull($reviewLog);
-        $this->assertEquals('Inventory Management', $reviewLog->module);
-        $this->assertStringNotContainsString('SECRET_SIGNATURE_DATA', json_encode($reviewLog->toArray()));
+        $this->assertDatabaseMissing('activity_logs', ['action' => 'inventory.reviewed']);
 
         // Staff reviews flag (reviewer_notes must not be logged)
         $this->actingAs($this->counselor)
@@ -318,17 +315,26 @@ class ActivityLogTest extends TestCase
         $this->actingAs($this->counselor)->get(route('activity-logs.show', $log))->assertForbidden();
         $this->actingAs($this->counselor)->get(route('dashboard'))->assertDontSee('Activity Logs');
 
-        // System Admin allowed and sees sidebar link
-        $this->actingAs($this->admin)->get(route('activity-logs.index'))->assertOk()->assertSee('Test entry');
+        // System Admin allowed and sees sidebar link and Guidance Director labels
+        $this->actingAs($this->admin)
+            ->get(route('activity-logs.index'))
+            ->assertOk()
+            ->assertSee('Test entry')
+            ->assertSee('Guidance Director')
+            ->assertDontSee('System Administrator');
         $this->actingAs($this->admin)->get(route('activity-logs.show', $log))->assertOk()->assertSee('Test entry');
-        $this->actingAs($this->admin)->get(route('dashboard'))->assertSee('Activity Logs');
+        $this->actingAs($this->admin)
+            ->get(route('dashboard'))
+            ->assertSee('Activity Logs')
+            ->assertSee('Guidance Director Portal')
+            ->assertDontSee('System Admin Portal');
     }
 
     public function test_activity_logs_are_append_only_xss_safe_and_idempotently_synced(): void
     {
         $service = app(ActivityLogService::class);
         $xssLog = $service->log(
-            action: 'announcement.created',
+            action: 'announcement.published',
             module: 'Announcements',
             description: '<script>alert("xss")</script> Malicious Title',
             newValues: [
@@ -507,7 +513,7 @@ class ActivityLogTest extends TestCase
             actor: $this->admin,
         );
 
-        // Record 12 matching inventory.reviewed logs and 3 non-matching auth.login logs
+        // Record 12 historical inventory.reviewed logs, 2 important flag.reviewed logs, and 3 auth.login logs
         for ($i = 1; $i <= 12; $i++) {
             $service->log(
                 action: 'inventory.reviewed',
@@ -516,6 +522,12 @@ class ActivityLogTest extends TestCase
                 actor: $this->counselor,
             );
         }
+        $service->log(
+            action: 'flag.reviewed',
+            module: 'Flagged Responses',
+            description: 'Reviewed flagged response for Juan Dela Cruz.',
+            actor: $this->counselor,
+        );
         for ($i = 1; $i <= 3; $i++) {
             $service->log(
                 action: 'auth.login',
@@ -525,21 +537,26 @@ class ActivityLogTest extends TestCase
             );
         }
 
-        // 1-4: All supported actions + unknown fallback appear, are human-readable, and have no duplicates
-        $options = ActivityLog::filterActionOptions();
-        $this->assertGreaterThanOrEqual(count(ActivityLog::ACTION_LABELS) - count(ActivityLog::EXCLUDED_ACTIONS), count($options));
-        $this->assertEquals(count($options), count(array_unique(array_keys($options))));
-        $this->assertEquals(count($options), count(array_unique(array_values($options))));
-        $this->assertArrayHasKey('auth.login', $options);
-        $this->assertArrayHasKey('student.archived', $options);
-        $this->assertArrayNotHasKey('inventory.submitted', $options);
-        $this->assertArrayHasKey('announcement.published', $options);
-        $this->assertArrayHasKey('custom_module.legacy_action', $options);
-        $this->assertEquals('Custom Module Legacy Action', $options['custom_module.legacy_action']);
+        // 1-4: Default action options only include recorded non-routine actions; includeRoutine=true reveals routine/historical actions
+        $defaultOptions = ActivityLog::filterActionOptions();
+        $this->assertArrayNotHasKey('auth.login', $defaultOptions);
+        $this->assertArrayNotHasKey('inventory.reviewed', $defaultOptions);
+        $this->assertArrayNotHasKey('student.archived', $defaultOptions);
+        $this->assertArrayHasKey('flag.reviewed', $defaultOptions);
+        $this->assertArrayHasKey('custom_module.legacy_action', $defaultOptions);
+        $this->assertEquals('Custom Module Legacy Action', $defaultOptions['custom_module.legacy_action']);
 
-        // 5-7: Selecting action filters records, combines with other filters, and persists across pagination
+        $allOptions = ActivityLog::filterActionOptions(null, true);
+        $this->assertArrayHasKey('auth.login', $allOptions);
+        $this->assertArrayHasKey('inventory.reviewed', $allOptions);
+        $this->assertArrayNotHasKey('inventory.submitted', $allOptions);
+        $this->assertEquals(count($allOptions), count(array_unique(array_keys($allOptions))));
+        $this->assertEquals(count($allOptions), count(array_unique(array_values($allOptions))));
+
+        // 5-7: Filtering historical routine action with include_routine=1 combines with other filters and persists across pagination
         $today = now()->format('Y-m-d');
         $filteredRes = $this->actingAs($this->admin)->get(route('activity-logs.index', [
+            'include_routine' => 1,
             'action' => 'inventory.reviewed',
             'module' => 'Inventory Management',
             'role' => 'guidance_counselor',
@@ -558,9 +575,10 @@ class ActivityLogTest extends TestCase
         $this->assertEquals(12, $logsPaginator->total());
         $this->assertEquals(10, $logsPaginator->count());
 
-        // Pagination URL preserves selected action filter
+        // Pagination URL preserves selected action filter and include_routine=1
         $page2Url = $logsPaginator->url(2);
         $this->assertStringContainsString('action=inventory.reviewed', $page2Url);
+        $this->assertStringContainsString('include_routine=1', $page2Url);
         $page2Res = $this->actingAs($this->admin)->get($page2Url);
         $page2Res->assertOk();
         $this->assertEquals(2, $page2Res->viewData('logs')->count());
@@ -727,6 +745,86 @@ class ActivityLogTest extends TestCase
         ]);
         $this->assertDatabaseMissing('activity_logs', ['action' => 'inventory.submitted', 'actor_id' => $this->student->id]);
         $this->assertEquals(0, ActivityLog::where('actor_id', $this->student->id)->count());
+    }
+
+    public function test_important_actions_default_hides_routine_events_and_toggle_reveals_them_for_director_and_counselor(): void
+    {
+        $service = app(ActivityLogService::class);
+
+        // Admin important + routine events
+        $service->log(
+            action: 'account.created',
+            module: 'Account Management',
+            description: 'Created guidance counselor account.',
+            actor: $this->admin,
+        );
+        $service->log(
+            action: 'auth.login',
+            module: 'Authentication',
+            description: 'Admin signed in to portal.',
+            actor: $this->admin,
+        );
+        $service->log(
+            action: 'announcement.updated',
+            module: 'Announcements',
+            description: 'Edited draft notice.',
+            actor: $this->admin,
+        );
+
+        // Counselor important + routine/historical events
+        $service->log(
+            action: 'announcement.published',
+            module: 'Announcements',
+            description: 'Published Important Wellness Notice.',
+            actor: $this->counselor,
+        );
+        $service->log(
+            action: 'auth.logout',
+            module: 'Authentication',
+            description: 'Counselor signed out of portal.',
+            actor: $this->counselor,
+        );
+        $service->log(
+            action: 'inventory.reviewed',
+            module: 'Inventory Management',
+            description: 'Historical view of student inventory.',
+            actor: $this->counselor,
+        );
+
+        // Guidance Director default view shows Important Actions Only
+        $adminDefault = $this->actingAs($this->admin)->get(route('activity-logs.index'));
+        $adminDefault->assertOk();
+        $adminDefault->assertSee('Show Sign-Ins &amp; Routine Activity', false);
+        $adminDefault->assertSee('created guidance counselor account.');
+        $adminDefault->assertSee('published Important Wellness Notice.');
+        $adminDefault->assertDontSee('Admin signed in to portal.');
+        $adminDefault->assertDontSee('edited draft notice.');
+        $adminDefault->assertDontSee('Counselor signed out of portal.');
+        $adminDefault->assertDontSee('Historical view of student inventory.');
+
+        // Enabling toggle reveals routine & historical events without deleting/modifying DB rows
+        $adminWithRoutine = $this->actingAs($this->admin)->get(route('activity-logs.index', ['include_routine' => 1]));
+        $adminWithRoutine->assertOk();
+        $adminWithRoutine->assertSee('Admin signed in to portal.');
+        $adminWithRoutine->assertSee('edited draft notice.');
+        $adminWithRoutine->assertSee('Counselor signed out of portal.');
+        $adminWithRoutine->assertSee('Historical view of student inventory.');
+        $this->assertEquals(6, ActivityLog::count());
+
+        // Guidance Associate (myActivity) sees only their own important events by default, and own routine events when toggled
+        $counselorDefault = $this->actingAs($this->counselor)->get(route('my-activity.index'));
+        $counselorDefault->assertOk();
+        $counselorDefault->assertSee('Show Sign-Ins &amp; Routine Activity', false);
+        $counselorDefault->assertSee('published Important Wellness Notice.');
+        $counselorDefault->assertDontSee('created guidance counselor account.');
+        $counselorDefault->assertDontSee('Counselor signed out of portal.');
+        $counselorDefault->assertDontSee('Historical view of student inventory.');
+
+        $counselorWithRoutine = $this->actingAs($this->counselor)->get(route('my-activity.index', ['include_routine' => 1]));
+        $counselorWithRoutine->assertOk();
+        $counselorWithRoutine->assertSee('Counselor signed out of portal.');
+        $counselorWithRoutine->assertSee('Historical view of student inventory.');
+        $counselorWithRoutine->assertDontSee('Admin signed in to portal.');
     }
 }
 

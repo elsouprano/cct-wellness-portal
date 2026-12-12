@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Verify Your Email Address — CCT Wellness</title>
+    <title>Verify Your Email Address — Web-Based Student Individual Inventory Management System for the Guidance and Counseling Services of City College of Tagaytay</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: #FDFBF7; font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif; color: #1F1A1A; -webkit-font-smoothing: antialiased;">
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color: #FDFBF7; width: 100%; margin: 0; padding: 32px 16px;">
@@ -23,11 +23,11 @@
                                         </div>
                                     </td>
                                     <td valign="middle">
-                                        <p style="margin: 0; font-size: 20px; font-weight: 700; color: #FFFFFF; line-height: 1.2; letter-spacing: -0.2px;">
-                                            CCT Wellness
+                                        <p style="margin: 0; font-size: 16px; font-weight: 700; color: #FFFFFF; line-height: 1.25; letter-spacing: -0.2px;">
+                                            Web-Based Student Individual Inventory Management System
                                         </p>
-                                        <p style="margin: 4px 0 0 0; font-size: 13px; font-weight: 500; color: #F5F0E6; line-height: 1.3;">
-                                            Guidance and Counseling Services Unit
+                                        <p style="margin: 4px 0 0 0; font-size: 12px; font-weight: 500; color: #F5F0E6; line-height: 1.35;">
+                                            for the Guidance and Counseling Services of City College of Tagaytay
                                         </p>
                                     </td>
                                 </tr>
@@ -54,7 +54,7 @@
                             </p>
 
                             <p style="margin: 0 0 26px 0; font-size: 15px; line-height: 1.65; color: #4A3E3E;">
-                                Thank you for registering with the <strong>CCT Wellness Portal</strong>. To activate your account and access your scheduled student individual inventory and Guidance Office announcements, please confirm your institutional email address by clicking the button below.
+                                Thank you for registering with the <strong>Web-Based Student Individual Inventory Management System for the Guidance and Counseling Services of City College of Tagaytay</strong>. To activate your account and access your scheduled student individual inventory and Guidance Office announcements, please confirm your institutional email address by clicking the button below.
                             </p>
 
                             <!-- Primary CTA Button (Table-based for Outlook/Gmail) -->
@@ -78,7 +78,7 @@
                             <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 0 0 26px 0; background-color: #F5F0E6; border-left: 4px solid #8B1C1C; border-radius: 8px;">
                                 <tr>
                                     <td style="padding: 14px 18px; font-size: 13px; line-height: 1.6; color: #1F1A1A;">
-                                        <strong>Link Expiration:</strong> This verification link will expire in <strong>{{ $expireMinutes }} minutes</strong>. If you did not create a CCT Wellness account, no further action is required.
+                                        <strong>Link Expiration:</strong> This verification link will expire in <strong>{{ $expireMinutes }} minutes</strong>. If you did not create an account, no further action is required.
                                     </td>
                                 </tr>
                             </table>
@@ -106,7 +106,7 @@
                                 City College of Tagaytay &mdash; Guidance and Counseling Services Unit
                             </p>
                             <p style="margin: 0 0 10px 0; font-size: 12px; color: #6B6360;">
-                                CCT Wellness &bull; Supporting student well-being and psychological health.
+                                Web-Based Student Individual Inventory Management System for the Guidance and Counseling Services of City College of Tagaytay
                             </p>
                             <p style="margin: 0; font-size: 11px; font-weight: 600; letter-spacing: 0.5px; text-transform: uppercase; color: #8A7F7A;">
                                 &copy; {{ date('Y') }} City College of Tagaytay. All rights reserved.

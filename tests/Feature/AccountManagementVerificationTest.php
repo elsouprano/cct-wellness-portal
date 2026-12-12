@@ -57,7 +57,7 @@ class AccountManagementVerificationTest extends TestCase
         ]);
         
         // Should have validation error
-        $response->assertSessionHasErrors(['identifier' => 'Your account has been deactivated. Contact your system administrator.']);
+        $response->assertSessionHasErrors(['identifier' => 'Your account has been deactivated. Contact your Guidance Director.']);
         $this->assertGuest();
 
         // 6. Test Reactivating Counselor

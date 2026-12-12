@@ -51,6 +51,20 @@ class ActivityLog extends Model
     ];
 
     /**
+     * Low-signal routine or legacy view actions hidden from the default Important Actions timeline.
+     *
+     * @var array<int, string>
+     */
+    public const ROUTINE_ACTIONS = [
+        'auth.login',
+        'auth.logout',
+        'announcement.created',
+        'announcement.updated',
+        'student.profile_updated',
+        'inventory.reviewed',
+    ];
+
+    /**
      * Prevent mass assignment of protected log fields from request payloads.
      * Records must be written exclusively through ActivityLogService.
      *
@@ -86,6 +100,14 @@ class ActivityLog extends Model
     public function scopeStaffOnly(Builder $query): Builder
     {
         return $query->whereIn('actor_role', self::STAFF_ROLES);
+    }
+
+    /**
+     * Exclude routine sign-ins, minor edits, and legacy view events for the default timeline.
+     */
+    public function scopeImportantOnly(Builder $query): Builder
+    {
+        return $query->whereNotIn('action', self::ROUTINE_ACTIONS);
     }
 
     /**
@@ -174,7 +196,7 @@ class ActivityLog extends Model
     public function getRoleLabelAttribute(): string
     {
         return match ($this->actor_role) {
-            'system_admin' => 'System Administrator',
+            'system_admin' => 'Guidance Director',
             'guidance_counselor' => 'Guidance Counselor',
             default => Str::title(str_replace('_', ' ', (string) $this->actor_role)),
         };
@@ -300,18 +322,22 @@ class ActivityLog extends Model
     }
 
     /**
-     * Build the deduplicated, alphabetically sorted list of staff action filter options.
+     * Build the deduplicated, alphabetically sorted list of recorded staff action filter options.
      *
      * @return array<string, string> [action_slug => human_readable_label]
      */
-    public static function filterActionOptions(?int $actorId = null): array
+    public static function filterActionOptions(?int $actorId = null, bool $includeRoutine = false): array
     {
-        $options = static::ACTION_LABELS;
+        $options = [];
 
         $recordedQuery = static::staffOnly()
             ->select('action')
             ->whereNotIn('action', static::EXCLUDED_ACTIONS)
             ->distinct();
+
+        if (! $includeRoutine) {
+            $recordedQuery->whereNotIn('action', static::ROUTINE_ACTIONS);
+        }
 
         if ($actorId !== null) {
             $recordedQuery->where('actor_id', $actorId);
@@ -642,7 +668,7 @@ class ActivityLog extends Model
 
         if ($key === 'role') {
             return match ($value) {
-                'system_admin' => 'System Administrator',
+                'system_admin' => 'Guidance Director',
                 'guidance_counselor' => 'Guidance Counselor',
                 'student' => 'Student',
                 default => Str::title(str_replace('_', ' ', (string) $value)),

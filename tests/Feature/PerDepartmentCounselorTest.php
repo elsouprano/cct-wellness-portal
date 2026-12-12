@@ -336,7 +336,7 @@ class PerDepartmentCounselorTest extends TestCase
         // Unassigned counselor dashboard shows banner and empty data
         $dashResponse = $this->actingAs($this->unassignedCounselor)->get('/dashboard');
         $dashResponse->assertStatus(200);
-        $dashResponse->assertSee('No school assigned yet. Please contact the system administrator.');
+        $dashResponse->assertSee('No school assigned yet. Please contact the Guidance Director.');
 
         // Schedules create route is blocked (403)
         $createScheduleResponse = $this->actingAs($this->unassignedCounselor)->get(route('schedules.create'));

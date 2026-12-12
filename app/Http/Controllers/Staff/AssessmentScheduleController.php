@@ -44,7 +44,7 @@ class AssessmentScheduleController extends Controller
         $user = auth()->user();
         $allowedDeptIds = $user->isCounselor() ? $user->getAllowedDepartmentIds() : [];
         if ($user->isCounselor() && empty($allowedDeptIds)) {
-            abort(403, 'No school assigned yet. Please contact the system administrator.');
+            abort(403, 'No school assigned yet. Please contact the Guidance Director.');
         }
 
         $academicYears = Cache::remember('filter_academic_years_active', 3600, fn () => AcademicYear::notArchived()->orderBy('label', 'desc')->get());

@@ -40,7 +40,7 @@ class YearLevelController extends Controller
 
     public function bulkPromote(Request $request)
     {
-        abort_if(! $request->user()->isAdmin(), 403, 'Unauthorized. Only system administrators may perform bulk promotion.');
+        abort_if(! $request->user()->isAdmin(), 403, 'Unauthorized. Only the Guidance Director may perform bulk promotion.');
 
         $affectedCount = 0;
         $manualSectionUpdates = 0;

@@ -24,7 +24,7 @@
         @php
             $user = Auth::user();
             $isCounselor = $user->isCounselor();
-            $staffRoleLabel = str_replace('_', ' ', $user->role) . ($isCounselor ? ' • ' . ($user->assignedDepartment?->name ?? 'Unassigned') : '');
+            $staffRoleLabel = ($user->role === 'system_admin' ? 'Guidance Director' : str_replace('_', ' ', $user->role)) . ($isCounselor ? ' • ' . ($user->assignedDepartment?->name ?? 'Unassigned') : '');
 
             $isQbRoute = request()->routeIs('question-bank.*');
             $isSchedulesRoute = request()->routeIs('schedules.*');
@@ -81,8 +81,8 @@
         @endphp
 
         <x-portal-shell
-            :portal-label="$isCounselor ? 'Staff Portal' : 'System Admin Portal'"
-            :mobile-title="$isCounselor ? 'CCT Staff Portal' : 'CCT System Admin Portal'"
+            :portal-label="$isCounselor ? 'Staff Portal' : 'Guidance Director Portal'"
+            :mobile-title="$isCounselor ? 'CCT Staff Portal' : 'CCT Guidance Director Portal'"
             :role-label="$staffRoleLabel"
             :full-width="$fullWidth ?? false"
             :compact-chrome="$compactChrome ?? false"

@@ -23,7 +23,7 @@
                         @endif
                     @else
                         <div class="mt-2 text-xs font-medium text-muted-foreground">
-                            System Administrator &bull; All Schools
+                            Guidance Director &bull; All Schools
                         </div>
                     @endif
                 </div>
@@ -39,7 +39,7 @@
                 <div role="alert" class="bg-warning-subtle border border-warning-border border-l-4 border-l-warning p-4 rounded-token-md shadow-xs flex items-center gap-3">
                     <x-icon name="exclamation-triangle" class="h-6 w-6 text-warning shrink-0" />
                     <div>
-                        <h4 class="font-semibold text-warning-foreground">No school assigned yet. Please contact the system administrator.</h4>
+                        <h4 class="font-semibold text-warning-foreground">No school assigned yet. Please contact the Guidance Director.</h4>
                         <p class="text-xs text-warning-foreground/90 mt-0.5">You will not see student data or be able to manage inventory schedules until a school is assigned.</p>
                     </div>
                 </div>

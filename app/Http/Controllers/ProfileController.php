@@ -232,7 +232,7 @@ class ProfileController extends Controller
             }
 
             if ($lockedUser->isAdmin() && \App\Models\User::where('role', 'system_admin')->where('is_active', true)->lockForUpdate()->count() <= 1) {
-                $errorMessage = 'Cannot delete the only active system administrator account.';
+                $errorMessage = 'Cannot delete the only active Guidance Director account.';
 
                 return;
             }

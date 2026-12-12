@@ -69,7 +69,7 @@ class LoginRequest extends FormRequest
             app(\App\Services\ActivityLogService::class)->logFailedLogin((string) $identifier, 'account_deactivated');
 
             throw ValidationException::withMessages([
-                'identifier' => 'Your account has been deactivated. Contact your system administrator.',
+                'identifier' => 'Your account has been deactivated. Contact your Guidance Director.',
             ]);
         }
 

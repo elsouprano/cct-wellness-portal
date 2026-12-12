@@ -30,7 +30,7 @@ class EnsureAccountIsActive
                 }
 
                 return redirect()->route('login')->withErrors([
-                    'identifier' => 'Your account has been deactivated. Contact your system administrator.',
+                    'identifier' => 'Your account has been deactivated. Contact your Guidance Director.',
                 ]);
             }
         }

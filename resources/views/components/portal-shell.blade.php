@@ -43,7 +43,7 @@
                 <div class="w-10 h-10 bg-seal rounded-token-md flex items-center justify-center border border-border">
                     <img src="{{ asset('images/guidance-logo.png') }}" alt="CCT Logo" width="24" height="24" loading="eager" decoding="async" class="h-6 w-auto mix-blend-multiply" />
                 </div>
-                <span class="font-heading font-bold text-lg text-primary leading-tight">CCT Wellness<br><span class="text-xs text-muted-foreground font-sans tracking-wide uppercase">{{ $portalLabel }}</span></span>
+                <span class="font-heading font-bold text-sm text-primary leading-tight">Student Individual Inventory<br><span class="text-xs text-muted-foreground font-sans tracking-wide uppercase">{{ $portalLabel }}</span></span>
             </a>
         </div>
 

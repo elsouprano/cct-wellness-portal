@@ -152,14 +152,23 @@ class AuthenticationTest extends TestCase
         $response->assertSessionHas('success', "Guidance Counselor session ended. Goodbye, Jane!");
     }
 
-    public function test_system_admin_can_logout_with_notification(): void
+    public function test_system_admin_can_login_and_logout_with_guidance_director_notification(): void
     {
         $admin = User::factory()->create(['role' => 'system_admin', 'first_name' => 'Root', 'is_active' => true]);
+
+        $loginResponse = $this->post('/login', [
+            'identifier' => $admin->email,
+            'password' => 'password',
+        ]);
+
+        $this->assertAuthenticatedAs($admin);
+        $loginResponse->assertRedirect('/dashboard');
+        $loginResponse->assertSessionHas('success', 'Welcome back, Root! Logged in as Guidance Director.');
 
         $response = $this->actingAs($admin)->post('/logout');
 
         $this->assertGuest();
         $response->assertRedirect('/login');
-        $response->assertSessionHas('success', "System Administrator session ended. Goodbye, Root!");
+        $response->assertSessionHas('success', "Guidance Director session ended. Goodbye, Root!");
     }
 }

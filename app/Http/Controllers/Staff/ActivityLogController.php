@@ -27,6 +27,7 @@ class ActivityLogController extends Controller
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'sort' => ['nullable', 'in:newest,oldest'],
             'per_page' => ['nullable', 'integer', 'in:10,15,25,50'],
+            'include_routine' => ['nullable', 'boolean'],
         ], [
             'search.max' => 'Please enter a shorter search term (up to 100 characters).',
             'person.integer' => 'Please choose a valid staff member from the list.',
@@ -49,8 +50,13 @@ class ActivityLogController extends Controller
         $dateTo = (string) ($validated['date_to'] ?? '');
         $sort = (string) ($validated['sort'] ?? 'newest');
         $perPage = (int) ($validated['per_page'] ?? 15);
+        $includeRoutine = $request->boolean('include_routine');
 
         $query = ActivityLog::staffOnly()->with('actor');
+
+        if (! $includeRoutine) {
+            $query->importantOnly();
+        }
 
         if ($person !== null) {
             $query->where('actor_id', $person);
@@ -96,7 +102,7 @@ class ActivityLogController extends Controller
             ->get(['id', 'first_name', 'last_name', 'role']);
 
         $areas = ActivityLog::AREAS;
-        $actionOptions = ActivityLog::filterActionOptions();
+        $actionOptions = ActivityLog::filterActionOptions(null, $includeRoutine);
         $isCounselorView = false;
 
         return view('staff.activity-logs.index', [
@@ -113,6 +119,7 @@ class ActivityLogController extends Controller
             'dateTo' => $dateTo,
             'sort' => $sort,
             'perPage' => $perPage,
+            'includeRoutine' => $includeRoutine,
             'isCounselorView' => $isCounselorView,
         ]);
     }
@@ -145,6 +152,7 @@ class ActivityLogController extends Controller
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'sort' => ['nullable', 'in:newest,oldest'],
             'per_page' => ['nullable', 'integer', 'in:10,15,25,50'],
+            'include_routine' => ['nullable', 'boolean'],
         ], [
             'search.max' => 'Please enter a shorter search term (up to 100 characters).',
             'date_from.date_format' => 'Please select a valid start date.',
@@ -161,10 +169,15 @@ class ActivityLogController extends Controller
         $dateTo = (string) ($validated['date_to'] ?? '');
         $sort = (string) ($validated['sort'] ?? 'newest');
         $perPage = (int) ($validated['per_page'] ?? 15);
+        $includeRoutine = $request->boolean('include_routine');
 
         $query = ActivityLog::staffOnly()
             ->where('actor_id', $user->id)
             ->with('actor');
+
+        if (! $includeRoutine) {
+            $query->importantOnly();
+        }
 
         if ($search !== '') {
             $escaped = addcslashes($search, '%_\\');
@@ -193,7 +206,7 @@ class ActivityLogController extends Controller
 
         $logs = $query->paginate($perPage)->withQueryString();
         $areas = ActivityLog::AREAS;
-        $actionOptions = ActivityLog::filterActionOptions($user->id);
+        $actionOptions = ActivityLog::filterActionOptions($user->id, $includeRoutine);
 
         return view('staff.activity-logs.index', [
             'logs' => $logs,
@@ -209,6 +222,7 @@ class ActivityLogController extends Controller
             'dateTo' => $dateTo,
             'sort' => $sort,
             'perPage' => $perPage,
+            'includeRoutine' => $includeRoutine,
             'isCounselorView' => true,
         ]);
     }

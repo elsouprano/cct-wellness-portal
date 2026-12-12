@@ -22,7 +22,7 @@ class BrevoMailTransportTest extends TestCase
         Config::set('mail.default', 'brevo');
         Config::set('services.brevo.key', 'xkeysib-test-secret-key');
         Config::set('mail.from.address', 'sender@citycollegeoftagaytay.edu.ph');
-        Config::set('mail.from.name', 'CCT Wellness Portal');
+        Config::set('mail.from.name', 'Guidance and Counseling Services');
     }
 
     public function test_brevo_transport_maps_all_fields_and_sends_https_request(): void
@@ -160,9 +160,12 @@ class BrevoMailTransportTest extends TestCase
             $capturedText = (string) ($data['textContent'] ?? '');
 
             return ($data['to'][0]['email'] ?? null) === 'verify.student@citycollegeoftagaytay.edu.ph'
-                && ($data['subject'] ?? null) === 'Verify Your Email Address — CCT Wellness'
+                && ($data['subject'] ?? null) === 'Verify Your Email Address — Guidance and Counseling Services (City College of Tagaytay)'
                 && str_contains($capturedHtml, 'Verify Your Email Address')
-                && str_contains($capturedHtml, 'City College of Tagaytay')
+                && str_contains($capturedHtml, 'Web-Based Student Individual Inventory Management System')
+                && str_contains($capturedHtml, 'for the Guidance and Counseling Services of City College of Tagaytay')
+                && ! str_contains($capturedHtml, 'CCT Wellness')
+                && ! str_contains($capturedText, 'CCT Wellness')
                 && str_contains($capturedHtml, '5 minutes')
                 && str_contains($capturedHtml, '#8B1C1C')
                 && str_contains($capturedHtml, '/verify-email/')
@@ -196,9 +199,93 @@ class BrevoMailTransportTest extends TestCase
         Http::assertSent(function (HttpClientRequest $request) {
             $data = $request->data();
             $html = (string) ($data['htmlContent'] ?? '');
+            $text = (string) ($data['textContent'] ?? '');
 
             return ($data['to'][0]['email'] ?? null) === 'reset.student@citycollegeoftagaytay.edu.ph'
-                && str_contains($html, 'brevo-test-reset-token');
+                && ($data['subject'] ?? null) === 'Reset Your Password — Guidance and Counseling Services (City College of Tagaytay)'
+                && str_contains($html, 'brevo-test-reset-token')
+                && str_contains($html, '#8B1C1C')
+                && str_contains($html, '#FDFBF7')
+                && str_contains($html, 'Web-Based Student Individual Inventory Management System')
+                && str_contains($html, 'for the Guidance and Counseling Services of City College of Tagaytay')
+                && ! str_contains($html, 'CCT Wellness')
+                && ! str_contains($text, 'CCT Wellness');
+        });
+    }
+
+    public function test_guidance_associate_and_forgot_password_reset_emails_use_redesigned_official_template(): void
+    {
+        $this->configureBrevo();
+        config()->set('auth.passwords.users.expire', 45);
+
+        Http::fake([
+            'https://api.brevo.com/v3/smtp/email' => Http::response(['messageId' => '<reset-2@brevo>'], 201),
+        ]);
+
+        $admin = User::factory()->create([
+            'role' => 'system_admin',
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        $counselor = User::factory()->create([
+            'role' => 'guidance_counselor',
+            'first_name' => 'Elena',
+            'email' => 'elena.counselor@citycollegeoftagaytay.edu.ph',
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        // 1. Guidance Associate password reset triggered by Guidance Director
+        $this->actingAs($admin)
+            ->post(route('manage.accounts.password-reset', $counselor), [
+                'confirm_password' => 'password',
+            ])
+            ->assertRedirect(route('manage.accounts.index'));
+
+        Http::assertSent(function (HttpClientRequest $request) {
+            $data = $request->data();
+            $html = (string) ($data['htmlContent'] ?? '');
+            $text = (string) ($data['textContent'] ?? '');
+
+            return ($data['to'][0]['email'] ?? null) === 'elena.counselor@citycollegeoftagaytay.edu.ph'
+                && str_contains($html, 'Guidance Associate Portal')
+                && str_contains($html, 'Hello Elena,')
+                && str_contains($html, '45 minutes')
+                && str_contains($html, '#8B1C1C')
+                && str_contains($html, '#E5A91E')
+                && str_contains($html, '/reset-password/')
+                && str_contains($html, 'Web-Based Student Individual Inventory Management System')
+                && str_contains($text, '/reset-password/')
+                && str_contains($text, '45 minutes')
+                && ! str_contains($html, 'CCT Wellness')
+                && ! str_contains($text, 'CCT Wellness');
+        });
+
+        // 2. Self-service Forgot Password uses the same consistent redesigned template
+        auth()->logout();
+        $forgotStudent = User::factory()->create([
+            'role' => 'student',
+            'first_name' => 'Marco',
+            'email' => 'marco.student@citycollegeoftagaytay.edu.ph',
+            'is_active' => true,
+            'email_verified_at' => now(),
+        ]);
+
+        $this->post(route('password.email'), [
+            'email' => $forgotStudent->email,
+        ])->assertSessionHas('status');
+
+        Http::assertSent(function (HttpClientRequest $request) use ($forgotStudent) {
+            $data = $request->data();
+            $html = (string) ($data['htmlContent'] ?? '');
+
+            return ($data['to'][0]['email'] ?? null) === $forgotStudent->email
+                && str_contains($html, 'Student Portal')
+                && str_contains($html, 'Hello Marco,')
+                && str_contains($html, '#8B1C1C')
+                && str_contains($html, 'Web-Based Student Individual Inventory Management System')
+                && ! str_contains($html, 'CCT Wellness');
         });
     }
 }

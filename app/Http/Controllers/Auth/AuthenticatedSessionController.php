@@ -44,7 +44,7 @@ class AuthenticatedSessionController extends Controller
         }
 
         $message = match($user->role) {
-            'system_admin' => "Welcome back, {$user->first_name}! Logged in as System Administrator.",
+            'system_admin' => "Welcome back, {$user->first_name}! Logged in as Guidance Director.",
             'guidance_counselor' => "Welcome back, {$user->first_name}! Logged in as Guidance Counselor.",
             default => "Welcome back, {$user->first_name}! You have successfully logged in.",
         };
@@ -91,7 +91,7 @@ class AuthenticatedSessionController extends Controller
         $request->session()->regenerateToken();
 
         $message = match($role) {
-            'system_admin' => $name ? "System Administrator session ended. Goodbye, {$name}!" : "System Administrator session ended.",
+            'system_admin' => $name ? "Guidance Director session ended. Goodbye, {$name}!" : "Guidance Director session ended.",
             'guidance_counselor' => $name ? "Guidance Counselor session ended. Goodbye, {$name}!" : "Guidance Counselor session ended.",
             default => $name ? "Goodbye, {$name}! You have been successfully logged out." : "You have been successfully logged out.",
         };

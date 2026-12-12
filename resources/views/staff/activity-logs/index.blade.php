@@ -27,7 +27,7 @@
                     @if($isCounselorView)
                         A plain-language timeline of your own actions across schedules, students, announcements, and reviews.
                     @else
-                        A plain-language timeline of actions taken by system administrators and guidance counselors.
+                        A plain-language timeline of actions taken by the Guidance Director and guidance counselors.
                     @endif
                 </p>
             </div>
@@ -51,7 +51,7 @@
                                 @foreach($staffPeople as $staffMember)
                                     @php
                                         $staffFullName = trim("{$staffMember->first_name} {$staffMember->last_name}");
-                                        $staffRoleText = $staffMember->role === 'system_admin' ? 'System Administrator' : 'Guidance Counselor';
+                                        $staffRoleText = $staffMember->role === 'system_admin' ? 'Guidance Director' : 'Guidance Counselor';
                                     @endphp
                                     <option value="{{ $staffMember->id }}" @selected($person === $staffMember->id)>
                                         {{ $staffFullName }} ({{ $staffRoleText }})
@@ -65,7 +65,7 @@
                             <label for="role" class="block text-xs font-semibold uppercase tracking-wider text-foreground/60 mb-1.5">Role</label>
                             <select id="role" name="role" class="w-full min-h-[44px] rounded-xl border-border text-sm focus:border-primary focus:ring-primary shadow-xs">
                                 <option value="">All Staff Roles</option>
-                                <option value="system_admin" @selected($role === 'system_admin')>System Administrator</option>
+                                <option value="system_admin" @selected($role === 'system_admin')>Guidance Director</option>
                                 <option value="guidance_counselor" @selected($role === 'guidance_counselor')>Guidance Counselor</option>
                             </select>
                         </div>
@@ -141,15 +141,27 @@
                 @endif
 
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2 border-t border-border/60">
-                    <p class="text-sm text-foreground/60">
-                        Showing
-                        <span class="font-semibold text-foreground">{{ $logs->firstItem() ?? 0 }}</span>
-                        to
-                        <span class="font-semibold text-foreground">{{ $logs->lastItem() ?? 0 }}</span>
-                        of
-                        <span class="font-semibold text-foreground">{{ number_format($logs->total()) }}</span>
-                        {{ Str::plural('activity', $logs->total()) }}
-                    </p>
+                    <div class="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-5">
+                        <p class="text-sm text-foreground/60">
+                            Showing
+                            <span class="font-semibold text-foreground">{{ $logs->firstItem() ?? 0 }}</span>
+                            to
+                            <span class="font-semibold text-foreground">{{ $logs->lastItem() ?? 0 }}</span>
+                            of
+                            <span class="font-semibold text-foreground">{{ number_format($logs->total()) }}</span>
+                            {{ Str::plural('activity', $logs->total()) }}
+                        </p>
+                        <label for="include_routine" class="inline-flex items-center gap-2 text-sm font-medium text-foreground cursor-pointer select-none min-h-[36px]">
+                            <input type="checkbox"
+                                   id="include_routine"
+                                   name="include_routine"
+                                   value="1"
+                                   @checked($includeRoutine ?? false)
+                                   onchange="this.form.submit()"
+                                   class="rounded border-border text-primary focus:ring-primary h-4 w-4">
+                            <span>Show Sign-Ins &amp; Routine Activity</span>
+                        </label>
+                    </div>
                     <div class="flex items-center gap-2.5">
                         <a href="{{ $formAction }}" class="btn-secondary text-sm min-h-[44px] px-4 py-2 rounded-xl flex-1 sm:flex-initial text-center">Reset</a>
                         <button type="submit" class="btn-primary text-sm min-h-[44px] px-5 py-2 rounded-xl flex-1 sm:flex-initial">Apply Filters</button>

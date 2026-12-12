@@ -16,7 +16,7 @@
     }
     
     $roleTitle = match($role) {
-        'system_admin' => 'System Admin',
+        'system_admin' => 'Guidance Director',
         'guidance_counselor' => 'Guidance Counselor',
         default => 'Student Portal',
     };

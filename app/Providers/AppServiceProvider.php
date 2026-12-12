@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Mail\BrevoTransport;
+use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\DB;
@@ -44,13 +45,35 @@ class AppServiceProvider extends ServiceProvider
 
         VerifyEmail::toMailUsing(function (object $notifiable, string $url) {
             return (new MailMessage)
-                ->subject('Verify Your Email Address — CCT Wellness')
+                ->subject('Verify Your Email Address — Guidance and Counseling Services (City College of Tagaytay)')
                 ->view(
                     ['emails.verify-email', 'emails.verify-email-text'],
                     [
                         'user' => $notifiable,
                         'verificationUrl' => $url,
                         'expireMinutes' => (int) config('auth.verification.expire', 60),
+                        'logoUrl' => asset('images/guidance-logo.png'),
+                    ]
+                );
+        });
+
+        ResetPassword::toMailUsing(function (object $notifiable, string $token) {
+            $resetUrl = url(route('password.reset', [
+                'token' => $token,
+                'email' => $notifiable->getEmailForPasswordReset(),
+            ], false));
+
+            $brokerName = (string) config('auth.defaults.passwords', 'users');
+            $expireMinutes = (int) config("auth.passwords.{$brokerName}.expire", 60);
+
+            return (new MailMessage)
+                ->subject('Reset Your Password — Guidance and Counseling Services (City College of Tagaytay)')
+                ->view(
+                    ['emails.reset-password', 'emails.reset-password-text'],
+                    [
+                        'user' => $notifiable,
+                        'resetUrl' => $resetUrl,
+                        'expireMinutes' => $expireMinutes,
                         'logoUrl' => asset('images/guidance-logo.png'),
                     ]
                 );
