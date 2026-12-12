@@ -107,7 +107,7 @@
             if ($maxDefLen <= 18) {
                 foreach ($catResponses as $rItem) {
                     $qItem = $rItem->questionItem ?? $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
-                    $qOpts = ! empty($qItem?->options) ? array_values($qItem->options) : $categoryDefaultOpts;
+                    $qOpts = $qItem ? $qItem->effectiveOptions($cfg) : $categoryDefaultOpts;
                     $allowsMulti = $qItem ? $qItem->allowsMultiple($cfg) : false;
                     if ($allowsMulti || $qOpts !== $categoryDefaultOpts) {
                         $allShareDefault = false;
@@ -697,7 +697,7 @@
                                                 : $rawSubcatName)
                                             : null;
 
-                                        $itemOptions = ! empty($questionItem?->options) ? $questionItem->options : $categoryDefaultOpts;
+                                        $itemOptions = $questionItem ? $questionItem->effectiveOptions($categoryConfig) : $categoryDefaultOpts;
                                         $itemOptions = is_array($itemOptions) ? array_values($itemOptions) : [];
                                         $isMultiSelect = $questionItem ? $questionItem->allowsMultiple($categoryConfig) : false;
                                         $isMc = $isMultiSelect

@@ -85,7 +85,7 @@
                 if ($maxDefLen <= 18) {
                     foreach ($catResponses as $rItem) {
                         $qItem = $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
-                        $qOpts = ! empty($qItem?->options) ? array_values($qItem->options) : $categoryDefaultOpts;
+                        $qOpts = $qItem ? $qItem->effectiveOptions($cfg) : $categoryDefaultOpts;
                         $allowsMulti = $qItem ? $qItem->allowsMultiple($cfg) : false;
                         if ($allowsMulti || $qOpts !== $categoryDefaultOpts) {
                             $allShareDefault = false;
@@ -125,7 +125,7 @@
                 $qItem = $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
                 $resolvedItemPrompt = $rItem->resolvePrompt($qItem?->prompt, '');
                 $maxPromptLen = max($maxPromptLen, mb_strlen((string) $resolvedItemPrompt['prompt']));
-                $opts = ! empty($qItem?->options) ? $qItem->options : $categoryDefaultOpts;
+                $opts = $qItem ? $qItem->effectiveOptions($cfg) : $categoryDefaultOpts;
                 if (is_array($opts) && ! empty($opts)) {
                     $maxCustomOpts = max($maxCustomOpts, count($opts));
                     foreach ($opts as $o) {
@@ -561,7 +561,7 @@
                                                 ? (str_contains($rawSubcatName, '_') ? \Illuminate\Support\Str::headline($rawSubcatName) : $rawSubcatName)
                                                 : null;
 
-                                            $itemOptions = ! empty($questionItem?->options) ? $questionItem->options : $categoryDefaultOpts;
+                                            $itemOptions = $questionItem ? $questionItem->effectiveOptions($categoryConfig) : $categoryDefaultOpts;
                                             $itemOptions = is_array($itemOptions) ? array_values($itemOptions) : [];
                                             $isMultiSelect = $questionItem ? $questionItem->allowsMultiple($categoryConfig) : false;
                                             $isMc = $isMultiSelect

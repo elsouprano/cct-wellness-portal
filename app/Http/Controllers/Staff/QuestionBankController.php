@@ -125,10 +125,10 @@ class QuestionBankController extends Controller
         $validated = $request->validated();
 
         $category = DB::transaction(function () use ($validated, $currentYear) {
-            $defaultOptions = null;
-            if ($validated['scale_type'] === 'multiple_choice_unscored' && !empty($validated['default_options'])) {
-                $defaultOptions = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $validated['default_options']))));
-            }
+            $isMultipleChoice = $validated['scale_type'] === 'multiple_choice_unscored';
+            $defaultOptions = $isMultipleChoice
+                ? QuestionItem::parseOptionsText($validated['default_options'] ?? null)
+                : null;
 
             $primaryYearLevel = $validated['year_level'] ?? (isset($validated['year_levels'][0]) ? $validated['year_levels'][0] : null);
 
@@ -182,11 +182,9 @@ class QuestionBankController extends Controller
             // Save items if provided
             if (!empty($validated['items'])) {
                 foreach ($validated['items'] as $itemData) {
-                    $options = null;
-                    if (!empty($itemData['options'])) {
-                        $parsed = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $itemData['options']))));
-                        $options = empty($parsed) ? null : $parsed;
-                    }
+                    $options = $isMultipleChoice
+                        ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
+                        : null;
 
                     $subcatId = $itemData['question_subcategory_id'] ?? null;
                     if ($subcatId && isset($subcatMap[$subcatId])) {
@@ -255,10 +253,10 @@ class QuestionBankController extends Controller
         }
 
         DB::transaction(function () use ($validated, $category, $oldCategoryName, $academicYearLabel) {
-            $defaultOptions = null;
-            if ($validated['scale_type'] === 'multiple_choice_unscored' && !empty($validated['default_options'])) {
-                $defaultOptions = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $validated['default_options']))));
-            }
+            $isMultipleChoice = $validated['scale_type'] === 'multiple_choice_unscored';
+            $defaultOptions = $isMultipleChoice
+                ? QuestionItem::parseOptionsText($validated['default_options'] ?? null)
+                : null;
 
             $primaryYearLevel = $validated['year_level'] ?? ($category->year_level ?? null);
             if (isset($validated['year_levels'])) {
@@ -353,11 +351,9 @@ class QuestionBankController extends Controller
             $existingIds = [];
             if (!empty($validated['items'])) {
                 foreach ($validated['items'] as $itemData) {
-                    $options = null;
-                    if (!empty($itemData['options'])) {
-                        $parsed = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $itemData['options']))));
-                        $options = empty($parsed) ? null : $parsed;
-                    }
+                    $options = $isMultipleChoice
+                        ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
+                        : null;
 
                     $subcatId = $itemData['question_subcategory_id'] ?? null;
                     if ($subcatId !== null && $subcatId !== '') {
@@ -678,11 +674,7 @@ class QuestionBankController extends Controller
                 ->with('error', "Duplicate question detected: An identical question already exists in this category as Item #{$existingDuplicate->item_number}.");
         }
 
-        $options = null;
-        if (!empty($request->options)) {
-            $parsed = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $request->options))));
-            $options = empty($parsed) ? null : $parsed;
-        }
+        $options = $this->resolveValidatedItemOptions($category, $request->input('options'));
 
         $itemNumber = $request->item_number ?? (($category->questionItems()->max('item_number') ?? 0) + 1);
 
@@ -734,11 +726,7 @@ class QuestionBankController extends Controller
                 ->with('error', "Duplicate question detected: An identical question already exists in this category as Item #{$existingDuplicate->item_number}.");
         }
 
-        $options = null;
-        if (!empty($request->options)) {
-            $parsed = array_values(array_filter(array_map('trim', preg_split('/\r\n|\r|\n/', $request->options))));
-            $options = empty($parsed) ? null : $parsed;
-        }
+        $options = $this->resolveValidatedItemOptions($category, $request->input('options'));
 
         $oldPrompt = $item->prompt;
         $item->update([
@@ -796,5 +784,46 @@ class QuestionBankController extends Controller
         );
 
         return back()->with('success', "Deleted Question #{$item->item_number}.");
+    }
+
+    /**
+     * Parse and validate individual question options for storeItem/updateItem.
+     *
+     * @return array<int, string>|null
+     */
+    private function resolveValidatedItemOptions(QuestionCategory $category, ?string $rawOptions): ?array
+    {
+        if ($category->scale_type !== 'multiple_choice_unscored') {
+            return null;
+        }
+
+        $options = QuestionItem::parseOptionsText($rawOptions);
+        $defaultOpts = is_array($category->default_options)
+            ? array_values(array_filter(array_map(static fn ($v) => trim((string) $v), $category->default_options), static fn (string $v) => $v !== ''))
+            : [];
+        $hasUsableDefaults = count($defaultOpts) >= 2 && ! QuestionItem::hasDuplicateOptions($defaultOpts);
+
+        if ($options !== null) {
+            if (count($options) < 2) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'options' => 'Custom options must contain at least 2 distinct choices.',
+                ]);
+            }
+            if (QuestionItem::hasDuplicateOptions($options)) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'options' => 'Custom options must not contain duplicate choices.',
+                ]);
+            }
+
+            return $options;
+        }
+
+        if (! $hasUsableDefaults) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'options' => 'Custom options are required when the category has no default options.',
+            ]);
+        }
+
+        return null;
     }
 }

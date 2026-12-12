@@ -317,8 +317,9 @@ class InventoryScoringService
 
         foreach ($responses as $response) {
             $value = (string) $response->response_value;
-            $options = $response->questionItem?->options ?: ($category?->default_options ?? []);
-            $options = is_array($options) ? array_map('strval', $options) : [];
+            $options = $response->questionItem
+                ? $response->questionItem->effectiveOptions($category)
+                : (is_array($category?->default_options) ? array_map('strval', $category->default_options) : []);
             $index = array_search($value, $options, true);
             
             if ($index === 0) $counts['Visual']++;

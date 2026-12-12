@@ -90,6 +90,14 @@ class StoreQuestionCategoryRequest extends FormRequest
                 return;
             }
 
+            if ($this->input('scale_type') === 'multiple_choice_unscored') {
+                \App\Models\QuestionItem::validateMultipleChoiceOptions(
+                    $validator,
+                    is_string($this->input('default_options')) ? $this->input('default_options') : null,
+                    $rawItems
+                );
+            }
+
             $prompts = [];
             foreach ($rawItems as $idx => $item) {
                 if (!is_array($item)) {

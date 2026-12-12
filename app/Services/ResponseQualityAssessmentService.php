@@ -306,11 +306,10 @@ class ResponseQualityAssessmentService
                     $positionCounts = [];
                     foreach ($catResponses as $r) {
                         $item = $itemsByNum->get($r->item_number);
-                        $opts = ($item && is_array($item->options) && !empty($item->options))
-                            ? $item->options
-                            : ($catModel->default_options ?? []);
-                        if (is_array($opts) && !empty($opts)) {
-                            $opts = array_map('strval', $opts);
+                        $opts = $item
+                            ? $item->effectiveOptions($catModel)
+                            : (is_array($catModel->default_options) ? array_map('strval', $catModel->default_options) : []);
+                        if (! empty($opts)) {
                             $index = array_search((string) $r->response_value, $opts, true);
                             if ($index !== false) {
                                 $positionCounts[$index] = ($positionCounts[$index] ?? 0) + 1;
@@ -418,16 +417,16 @@ class ResponseQualityAssessmentService
 
                 $evaluatedPairsCount++;
 
-                $optionsA = !empty($itemA->options) ? $itemA->options : ($category->default_options ?? null);
-                $optionsB = !empty($itemB->options) ? $itemB->options : ($category->default_options ?? null);
+                $optionsA = $itemA->effectiveOptions($category);
+                $optionsB = $itemB->effectiveOptions($category);
 
                 $valA = is_numeric($responseA->response_value)
                     ? (float) $responseA->response_value
-                    : (is_array($optionsA) ? array_search((string) $responseA->response_value, array_map('strval', $optionsA), true) : false);
+                    : (! empty($optionsA) ? array_search((string) $responseA->response_value, $optionsA, true) : false);
 
                 $valB = is_numeric($responseB->response_value)
                     ? (float) $responseB->response_value
-                    : (is_array($optionsB) ? array_search((string) $responseB->response_value, array_map('strval', $optionsB), true) : false);
+                    : (! empty($optionsB) ? array_search((string) $responseB->response_value, $optionsB, true) : false);
 
                 if ($valA === false || $valB === false) {
                     continue;

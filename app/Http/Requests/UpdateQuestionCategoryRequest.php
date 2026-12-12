@@ -120,6 +120,14 @@ class UpdateQuestionCategoryRequest extends FormRequest
                 return;
             }
 
+            if ($this->input('scale_type') === 'multiple_choice_unscored') {
+                \App\Models\QuestionItem::validateMultipleChoiceOptions(
+                    $validator,
+                    is_string($this->input('default_options')) ? $this->input('default_options') : null,
+                    $rawItems
+                );
+            }
+
             // Duplicate question prevention & subcategory ownership validation
             $prompts = [];
             foreach ($rawItems as $idx => $item) {

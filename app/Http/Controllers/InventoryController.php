@@ -11,8 +11,6 @@ use Illuminate\Http\Request;
 use App\Models\InventorySubmission;
 use App\Models\InventoryResponse;
 use App\Models\InventoryItemTiming;
-use App\Models\StudentInformationSheet;
-use App\Support\StudentInformationSheetSchema;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use App\Services\InventoryScoringService;
@@ -147,35 +145,12 @@ class InventoryController extends Controller
             }
         }
 
-        $studentInfoSheet = StudentInformationSheet::where('user_id', $user->id)
-            ->where('academic_year', $currentYear->label)
-            ->first();
-
-        $priorSheet = null;
-        if (! $studentInfoSheet || empty($studentInfoSheet->data)) {
-            $priorSheet = StudentInformationSheet::where('user_id', $user->id)
-                ->whereNotNull('completed_at')
-                ->latest('completed_at')
-                ->first();
-        }
-
-        $sisCompleted = (bool) ($studentInfoSheet?->completed_at);
-        $sisData = StudentInformationSheetSchema::defaultsForUser(
-            $user,
-            ($studentInfoSheet && is_array($studentInfoSheet->data))
-                ? $studentInfoSheet->data
-                : (is_array($priorSheet?->data) ? $priorSheet->data : [])
-        );
-
         return view('inventory.form', compact(
             'inventoryConfig',
             'submission',
             'existingResponses',
             'existingTimings',
-            'startStep',
-            'studentInfoSheet',
-            'sisData',
-            'sisCompleted'
+            'startStep'
         ));
     }
 
@@ -363,61 +338,6 @@ class InventoryController extends Controller
 
         $category = $request->input('category');
 
-        if ($category === 'student_information_sheet') {
-            $validated = $request->validate(
-                StudentInformationSheetSchema::validationRules($user),
-                StudentInformationSheetSchema::validationMessages(),
-                StudentInformationSheetSchema::validationAttributes()
-            );
-
-            $sisPayload = $validated['sis'];
-            if ($user->is_irregular && empty($sisPayload['section'])) {
-                $sisPayload['section'] = 'N/A (Irregular)';
-            }
-            $sisPayload['full_name'] = trim(implode(' ', array_filter([
-                $user->last_name ? $user->last_name . ',' : null,
-                $user->first_name,
-                $user->middle_initial,
-            ])));
-
-            $sheet = DB::transaction(function () use ($user, $currentYear, $sisPayload) {
-                $userUpdates = array_filter([
-                    'contact_number' => $sisPayload['phone'] ?? null,
-                    'address_line1' => $sisPayload['address_line1'] ?? null,
-                    'city' => $sisPayload['city'] ?? null,
-                    'province' => $sisPayload['province'] ?? null,
-                    'birthdate' => $sisPayload['birthdate'] ?? null,
-                    'section' => $user->is_irregular ? null : ($sisPayload['section'] ?? null),
-                ], static fn ($v) => $v !== null && $v !== '');
-
-                // Preserve one-time gender lock if student already has gender recorded
-                if (empty($user->gender) && ! empty($sisPayload['sex'])) {
-                    $userUpdates['gender'] = $sisPayload['sex'];
-                }
-
-                if ($userUpdates !== []) {
-                    $user->update($userUpdates);
-                }
-
-                return StudentInformationSheet::updateOrCreate(
-                    [
-                        'user_id' => $user->id,
-                        'academic_year' => $currentYear->label,
-                    ],
-                    [
-                        'data' => $sisPayload,
-                        'completed_at' => now(),
-                    ]
-                );
-            });
-
-            return response()->json([
-                'success' => true,
-                'completed_at' => $sheet->completed_at?->toIso8601String(),
-                'sis' => $sheet->data,
-            ]);
-        }
-
         if ($category === 'consent') {
             $validated = $request->validate([
                 'consent_checkbox' => 'required|accepted',
@@ -596,9 +516,9 @@ class InventoryController extends Controller
             return [$requiredRule, $scalarCheck, 'integer', "min:{$category->scale_min}", "max:{$category->scale_max}"];
         }
 
-        $options = !empty($item->options) ? $item->options : ($category->default_options ?? []);
-        if (is_array($options) && !empty($options)) {
-            $allowed = array_map(static fn ($opt) => (string) $opt, array_values($options));
+        $options = $item->effectiveOptions($category);
+        if (! empty($options)) {
+            $allowed = $options;
             $otherOptions = array_values(array_filter(
                 $allowed,
                 static fn (string $opt): bool => preg_match('/^others?\b/i', trim($opt)) === 1
@@ -750,8 +670,7 @@ class InventoryController extends Controller
             return (string) $value;
         }
 
-        $options = ! empty($item->options) ? $item->options : ($category->default_options ?? []);
-        $allowed = is_array($options) ? array_map(static fn ($opt) => (string) $opt, array_values($options)) : [];
+        $allowed = $item->effectiveOptions($category);
         $tokens = $this->parseMultiSelectTokens($value, $allowed) ?? [];
 
         return implode(', ', $tokens);

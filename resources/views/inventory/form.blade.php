@@ -37,8 +37,7 @@
                 $itemNums[] = (int) $qObj->item_number;
                 $savedVal = (string) old('responses.'.$catItem->name.'.'.$qObj->item_number, $catResponses[$qObj->item_number] ?? '');
                 $qKey = $catItem->name.'|'.$qObj->item_number;
-                $qOpts = $qObj->options ?: ($catItem->default_options ?? []);
-                $qAllowed = array_map('strval', is_array($qOpts) ? $qOpts : []);
+                $qAllowed = $qObj->effectiveOptions($catItem);
                 $qAllowMulti = $qObj->allowsMultiple($catItem);
                 if ($qAllowMulti) {
                     $multiItemNums[] = (int) $qObj->item_number;
@@ -226,7 +225,7 @@
 
             <!-- RIGHT STAGE: Active Section / Question -->
             <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-surface">
-                <form id="inventoryForm" method="POST" action="{{ route('inventory.store') }}" @change="handleFormChange($event)" @keydown.enter="if ($event.target.tagName === 'INPUT' && $event.target.type === 'text' && !($event.target.name || '').startsWith('sis[')) { $event.preventDefault(); nextQuestion(); }" class="flex-1 min-h-0 flex flex-col">
+                <form id="inventoryForm" method="POST" action="{{ route('inventory.store') }}" novalidate @change="handleFormChange($event)" @keydown.enter="if ($event.target.tagName === 'INPUT' && $event.target.type === 'text') { $event.preventDefault(); nextQuestion(); }" class="flex-1 min-h-0 flex flex-col">
                     @csrf
 
                     <!-- Server Error Alert (if redirected back on final submit) -->
@@ -247,13 +246,8 @@
                         <p class="text-xs sm:text-sm font-medium" x-text="errorMessageText()"></p>
                     </div>
 
-                    <!-- ==================== PRE-INVENTORY: STUDENT INFORMATION SHEET ==================== -->
-                    @include('inventory.partials._student_info_sheet', [
-                        'sisCompleted' => $sisCompleted ?? false,
-                    ])
-
                     <!-- ==================== SECTION 1 (Internal Step 0): CONSENT ==================== -->
-                    <div x-show="step === 0 && sisReady" x-cloak data-category="consent" class="flex-1 min-h-0 flex flex-col">
+                    <div x-show="step === 0" x-cloak data-category="consent" class="flex-1 min-h-0 flex flex-col">
                         <!-- Thin Consent Header -->
                         <div class="px-3.5 sm:px-5 py-2.5 border-b border-border flex items-center justify-between gap-2 shrink-0 bg-surface">
                             <div class="min-w-0">
@@ -265,11 +259,6 @@
                                 </p>
                             </div>
                             <div class="flex items-center gap-2 shrink-0">
-                                <button type="button"
-                                        @click="sisReady = false; sisPart = 1"
-                                        class="text-[11px] sm:text-xs font-semibold text-primary hover:underline px-2 py-1 rounded-token-sm hover:bg-primary-subtle/60 cursor-pointer">
-                                    Edit Student Info Sheet
-                                </button>
                                 <!-- Sub-step indicator on narrow mobile (< md) -->
                                 <div class="md:hidden shrink-0 inline-flex items-center gap-1 text-[11px] font-semibold text-primary bg-primary-subtle px-2.5 py-1 rounded-full border border-primary/20">
                                     <span x-text="consentSubStep === 'agree' ? '1 / 2 · Agree' : '2 / 2 · Sign'">1 / 2 · Agree</span>
@@ -507,7 +496,7 @@
 
                                     @foreach($qItems as $qIdx => $item)
                                         @php
-                                            $itemOptions = $item->options ?: ($data->default_options ?? []);
+                                            $itemOptions = $item->effectiveOptions($data);
                                             $isMultiSelect = $item->allowsMultiple($data);
                                             $isMc = ($isMultiSelect || $data->scale_type === 'multiple_choice_unscored' || $data->scale_type === 'multiple_choice' || ($data->scale_min === null && !empty($itemOptions)));
                                             $savedValue = (string) old('responses.'.$data->name.'.'.$item->item_number, $existingResponses[$data->name][$item->item_number] ?? '');
@@ -792,17 +781,6 @@
                     choices: @json($initialChoices),
                     otherTexts: @json($initialOtherText),
                     multiSelections: @json($initialMulti),
-                    sis: @json($sisData ?? []),
-                    sisReady: @json((bool) ($sisCompleted ?? false) || ($startStep ?? 0) > 0),
-                    sisPart: 1,
-                    sisErrors: {},
-                    sisBannerError: '',
-                    sisPartsMeta: {
-                        1: { title: 'Personal Data' },
-                        2: { title: 'Educational & Health Background' },
-                        3: { title: 'Residence, Family & Emergency Contact' },
-                        4: { title: 'Interests, Personality & Guidance Support' }
-                    },
                     invalidKeys: {},
                     instructionsDismissed: {},
                     instructionsToggled: {},
@@ -893,194 +871,6 @@
                             }
                             this.scrollActiveStepIntoView();
                         }, 80);
-                    },
-
-                    hasSisError(field) {
-                        return Boolean(this.sisErrors[field]);
-                    },
-
-                    sisError(field) {
-                        return this.sisErrors[field] || '';
-                    },
-
-                    toggleSisCheckbox(field, value, exclusiveOption = null) {
-                        const list = Array.isArray(this.sis[field]) ? [...this.sis[field]] : [];
-                        const idx = list.indexOf(value);
-                        if (idx === -1) {
-                            if (exclusiveOption && value === exclusiveOption) {
-                                this.sis[field] = [value];
-                            } else {
-                                const cleaned = exclusiveOption ? list.filter(v => v !== exclusiveOption) : list;
-                                cleaned.push(value);
-                                this.sis[field] = cleaned;
-                            }
-                        } else {
-                            list.splice(idx, 1);
-                            this.sis[field] = list;
-                        }
-                        if (this.sis[field].length > 0 && this.sisErrors[field]) {
-                            delete this.sisErrors[field];
-                        }
-                    },
-
-                    validateSisPart(partNum) {
-                        this.sisErrors = {};
-                        this.sisBannerError = '';
-                        const partEl = document.querySelector(`[data-sis-part="${partNum}"]`);
-                        if (!partEl) return true;
-
-                        let firstBadEl = null;
-                        const controls = partEl.querySelectorAll('input, select, textarea');
-                        controls.forEach(ctrl => ctrl.setAttribute('aria-invalid', 'false'));
-                        for (const el of controls) {
-                            if (el.offsetParent === null || el.disabled) continue;
-                            const nameMatch = (el.name || '').match(/^sis\[([^\]]+)\]/);
-                            const fieldKey = nameMatch ? nameMatch[1] : null;
-
-                            if (el.type === 'checkbox') {
-                                continue;
-                            }
-
-                            const val = String(el.value ?? '').trim();
-                            if (el.required && val === '') {
-                                if (fieldKey) this.sisErrors[fieldKey] = 'This field is required.';
-                                el.setAttribute('aria-invalid', 'true');
-                                if (!firstBadEl) firstBadEl = el;
-                                continue;
-                            }
-
-                            if (fieldKey === 'phone' && !/^[0-9]{11}$/.test(val)) {
-                                this.sisErrors[fieldKey] = 'Contact number must be exactly 11 digits (numbers only).';
-                                el.setAttribute('aria-invalid', 'true');
-                                if (!firstBadEl) firstBadEl = el;
-                                continue;
-                            }
-
-                            if (el.type === 'email' && val !== '' && !el.checkValidity()) {
-                                this.sisErrors[fieldKey] = 'Please enter a valid email address.';
-                                el.setAttribute('aria-invalid', 'true');
-                                if (!firstBadEl) firstBadEl = el;
-                            }
-                        }
-
-                        if (partNum === 2 && (!Array.isArray(this.sis.family_medical_conditions) || this.sis.family_medical_conditions.length === 0)) {
-                            this.sisErrors.family_medical_conditions = 'Please select at least one option (or "None that I know of.").';
-                            if (!firstBadEl) {
-                                firstBadEl = partEl.querySelector('input[name="sis[family_medical_conditions][]"]');
-                            }
-                        }
-
-                        if (Object.keys(this.sisErrors).length > 0) {
-                            this.sisBannerError = 'Please complete all required Student Information Sheet fields highlighted below before continuing.';
-                            this.$nextTick(() => {
-                                firstBadEl?.focus();
-                            });
-                            return false;
-                        }
-
-                        return true;
-                    },
-
-                    nextSisPart() {
-                        if (!this.validateSisPart(this.sisPart)) return;
-                        if (this.sisPart < 4) {
-                            this.sisPart += 1;
-                            this.$nextTick(() => {
-                                if (this.$refs.sisStage) this.$refs.sisStage.scrollTop = 0;
-                            });
-                        }
-                    },
-
-                    prevSisPart() {
-                        this.sisBannerError = '';
-                        if (this.sisPart > 1) {
-                            this.sisPart -= 1;
-                            this.$nextTick(() => {
-                                if (this.$refs.sisStage) this.$refs.sisStage.scrollTop = 0;
-                            });
-                        }
-                    },
-
-                    goToSisPart(targetPart) {
-                        if (targetPart === this.sisPart) return;
-                        if (targetPart < this.sisPart || this.validateSisPart(this.sisPart)) {
-                            this.sisBannerError = '';
-                            this.sisPart = targetPart;
-                            this.$nextTick(() => {
-                                if (this.$refs.sisStage) this.$refs.sisStage.scrollTop = 0;
-                            });
-                        }
-                    },
-
-                    async saveStudentInfoSheet() {
-                        if (this.isSubmitting) return;
-                        for (let p = 1; p <= 4; p++) {
-                            if (!this.validateSisPart(p)) {
-                                this.sisPart = p;
-                                return;
-                            }
-                        }
-
-                        this.isSubmitting = true;
-                        this.sisBannerError = '';
-                        this.sisErrors = {};
-
-                        const formData = new FormData();
-                        formData.append('category', 'student_information_sheet');
-                        Object.entries(this.sis || {}).forEach(([k, v]) => {
-                            if (Array.isArray(v)) {
-                                v.forEach(item => formData.append(`sis[${k}][]`, item));
-                            } else {
-                                formData.append(`sis[${k}]`, v ?? '');
-                            }
-                        });
-
-                        try {
-                            const response = await fetch('{{ route("inventory.validate-section") }}', {
-                                method: 'POST',
-                                headers: {
-                                    'Accept': 'application/json',
-                                    'X-CSRF-TOKEN': '{{ csrf_token() }}'
-                                },
-                                body: formData
-                            });
-
-                            if (response.ok) {
-                                this.sisReady = true;
-                                this.sisBannerError = '';
-                                this.$nextTick(() => {
-                                    if (this.isDesktopConsent || this.consentSubStep === 'sign') {
-                                        this.ensureSignaturePad();
-                                    }
-                                });
-                            } else {
-                                const payload = await response.json().catch(() => ({}));
-                                const errs = payload.errors || {};
-                                let firstMessage = payload.message || 'Please review your Student Information Sheet entries.';
-                                Object.entries(errs).forEach(([key, msgs]) => {
-                                    const shortKey = key.replace(/^sis\./, '').replace(/\.\d+$/, '');
-                                    const msg = Array.isArray(msgs) ? msgs[0] : String(msgs);
-                                    this.sisErrors[shortKey] = msg;
-                                    if (firstMessage === (payload.message || 'Please review your Student Information Sheet entries.')) {
-                                        firstMessage = msg;
-                                    }
-                                });
-                                this.sisBannerError = firstMessage;
-                                const firstFieldKey = Object.keys(this.sisErrors)[0];
-                                if (firstFieldKey) {
-                                    const targetEl = document.querySelector(`[name="sis[${firstFieldKey}]"], [name="sis[${firstFieldKey}][]"]`);
-                                    const partWrapper = targetEl?.closest('[data-sis-part]');
-                                    if (partWrapper) {
-                                        this.sisPart = Number(partWrapper.dataset.sisPart) || 1;
-                                    }
-                                }
-                            }
-                        } catch (error) {
-                            console.error('SIS save error', error);
-                            this.sisBannerError = 'Network error while saving Student Information Sheet. Please try again.';
-                        } finally {
-                            this.isSubmitting = false;
-                        }
                     },
 
                     scrollStageToTop() {
@@ -1480,9 +1270,6 @@
                             }
                             return;
                         }
-                        if (this.step === 0 && !this.sisReady) {
-                            return;
-                        }
                         if (this.isSubmitting || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) {
                             return;
                         }
@@ -1653,12 +1440,6 @@
                         const formData = new FormData(form);
 
                         if (category === 'consent') {
-                            if (!this.sisReady) {
-                                this.sisPart = 1;
-                                this.sisBannerError = 'Please complete and save your Student Information Sheet first.';
-                                this.isSubmitting = false;
-                                return;
-                            }
                             if (!this.consentChecked || !this.signatureData) {
                                 this.errorMessage = 'consent';
                                 this.isSubmitting = false;
@@ -1732,15 +1513,27 @@
                     },
 
                     handleFinalSubmit(event, category) {
+                        if (this.isSubmitting) {
+                            event.preventDefault();
+                            return;
+                        }
+                        if (!this.consentChecked || !this.signatureData) {
+                            event.preventDefault();
+                            this.step = 0;
+                            this.errorMessage = 'consent';
+                            return;
+                        }
                         if (!this.validateCurrentPageOrFlag()) {
                             event.preventDefault();
                             return;
                         }
-                        const meta = this.sectionMeta[this.step];
-                        if (meta) {
+                        for (let s = 1; s <= this.totalSteps; s++) {
+                            const meta = this.sectionMeta[s];
+                            if (!meta) continue;
                             for (let idx = 0; idx < meta.count; idx++) {
-                                if (!this.isQuestionAnswered(this.step, idx)) {
+                                if (!this.isQuestionAnswered(s, idx)) {
                                     event.preventDefault();
+                                    this.step = s;
                                     this.qIndex = Math.floor(idx / this.pageSize) * this.pageSize;
                                     this.invalidKeys[`${meta.code}|${meta.items[idx]}`] = true;
                                     this.errorMessage = 'question';
@@ -1749,6 +1542,7 @@
                             }
                         }
                         this.submitForm();
+                        this.isSubmitting = true;
                     },
 
                     submitForm() {

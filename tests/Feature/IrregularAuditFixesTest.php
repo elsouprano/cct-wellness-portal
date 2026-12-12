@@ -201,11 +201,13 @@ class IrregularAuditFixesTest extends TestCase
             'close_time' => '23:59',
         ]);
 
-        $this->actingAs($student)->get(route('inventory.index'))->assertOk();
+        $this->actingAs($student)->get(route('inventory.index'))->assertOk()->assertDontSee('name="sis[', false);
 
         $response = $this->actingAs($student)->postJson(route('inventory.validate-section'), [
-            'category' => 'student_information_sheet',
-            'sis' => $this->validSisPayload(['section' => '']),
+            'category' => 'consent',
+            'consent_checkbox' => 'on',
+            'signature_type' => 'typed',
+            'signature_data' => $student->first_name . ' ' . $student->last_name,
         ]);
 
         $response->assertOk()->assertJson(['success' => true]);
@@ -215,7 +217,7 @@ class IrregularAuditFixesTest extends TestCase
         $this->assertTrue($student->is_irregular);
     }
 
-    public function test_regular_student_still_requires_section_on_sis(): void
+    public function test_regular_student_completes_inventory_without_sis_and_preserves_section(): void
     {
         [$ay, , $program] = $this->createAcademicSetup();
         $this->createCategoryWithItems($ay, '2nd');
@@ -242,14 +244,15 @@ class IrregularAuditFixesTest extends TestCase
             'close_time' => '23:59',
         ]);
 
-        $this->actingAs($student)->get(route('inventory.index'))->assertOk();
+        $this->actingAs($student)->get(route('inventory.index'))->assertOk()->assertDontSee('name="sis[', false);
 
-        $response = $this->actingAs($student)->postJson(route('inventory.validate-section'), [
+        $sisRemovedResponse = $this->actingAs($student)->postJson(route('inventory.validate-section'), [
             'category' => 'student_information_sheet',
             'sis' => $this->validSisPayload(['section' => '']),
         ]);
 
-        $response->assertStatus(422)->assertJsonValidationErrors(['sis.section']);
+        $sisRemovedResponse->assertStatus(400);
+        $this->assertSame('2-1', $student->fresh()->section);
     }
 
     public function test_old_draft_with_responses_is_preserved_and_not_mixed_with_new_inventory_year(): void
