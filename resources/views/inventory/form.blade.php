@@ -1541,8 +1541,14 @@
                                 }
                             }
                         }
+                        event.preventDefault();
+                        const form = document.getElementById('inventoryForm');
+                        if (!form) {
+                            return;
+                        }
                         this.submitForm();
                         this.isSubmitting = true;
+                        HTMLFormElement.prototype.submit.call(form);
                     },
 
                     submitForm() {

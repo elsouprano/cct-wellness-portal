@@ -432,6 +432,8 @@ class InventoryNavigationAndLayoutRedesignTest extends TestCase
         $response->assertDontSee('name="sis[', false);
         $response->assertSee('novalidate', false);
         $response->assertSee('Data Privacy Consent', false);
+        $response->assertSee("document.getElementById('inventoryForm')", false);
+        $response->assertSee('HTMLFormElement.prototype.submit.call(form);', false);
 
         // SIS endpoint is no longer part of student inventory validation
         $this->actingAs($this->student)
