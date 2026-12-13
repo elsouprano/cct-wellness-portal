@@ -40,7 +40,13 @@ class StoreQuestionCategoryRequest extends FormRequest
                         $items = $this->input('items', []);
                         $hasDefaultOptions = is_string($value) && trim($value) !== '';
                         $allItemsHaveOptions = is_array($items) && !empty($items) && collect($items)->every(function ($item) {
-                            return is_array($item) && is_string($item['options'] ?? null) && trim($item['options']) !== '';
+                            if (! is_array($item)) {
+                                return false;
+                            }
+                            if (($item['response_type'] ?? null) === 'text') {
+                                return true;
+                            }
+                            return is_string($item['options'] ?? null) && trim($item['options']) !== '';
                         });
 
                         if (!$hasDefaultOptions && !$allItemsHaveOptions) {
@@ -55,7 +61,14 @@ class StoreQuestionCategoryRequest extends FormRequest
             'items.*.item_number' => 'required|integer|distinct',
             'items.*.prompt' => 'required|string',
             'items.*.options' => 'nullable|string',
+            'items.*.response_type' => 'nullable|in:default,text',
             'items.*.question_subcategory_id' => 'nullable|string',
+            'items.*.is_conditional' => 'nullable|boolean',
+            'items.*.condition_groups' => 'nullable|array',
+            'items.*.condition_groups.*.rules' => 'nullable|array',
+            'items.*.condition_groups.*.rules.*.parent_item_number' => 'nullable|integer',
+            'items.*.condition_groups.*.rules.*.trigger_values' => 'nullable|array',
+            'items.*.condition_groups.*.rules.*.trigger_values.*' => 'nullable|string',
             'subcategories' => 'nullable|array',
             'subcategories.*.temp_id' => 'nullable|string',
             'subcategories.*.name' => 'required|string|max:255',
@@ -122,6 +135,15 @@ class StoreQuestionCategoryRequest extends FormRequest
                     }
                 }
             }
+
+            \App\Models\QuestionItemCondition::validateCategoryConditions(
+                $validator,
+                (string) $this->input('scale_type'),
+                is_numeric($this->input('scale_min')) ? (int) $this->input('scale_min') : null,
+                is_numeric($this->input('scale_max')) ? (int) $this->input('scale_max') : null,
+                is_string($this->input('default_options')) ? $this->input('default_options') : null,
+                $rawItems
+            );
         });
     }
 }

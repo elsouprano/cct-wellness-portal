@@ -101,7 +101,7 @@
                                 <template x-if="scaleType === 'multiple_choice_unscored'">
                                     <div>
                                         <label for="default_options" class="block text-sm font-medium text-foreground/80">Default Options <span class="text-xs font-normal text-foreground/50">(one per line, optional if every item has custom options)</span></label>
-                                        <textarea id="default_options" name="default_options" rows="3" placeholder="e.g.&#10;Never&#10;Sometimes&#10;Always" class="mt-1 block w-full rounded-xl border-border shadow-sm focus:border-primary focus:ring focus:ring-primary focus:ring-opacity-50 transition-colors">{{ old('default_options') }}</textarea>
+                                        <textarea id="default_options" name="default_options" x-model="defaultOptionsText" rows="3" placeholder="e.g.&#10;Never&#10;Sometimes&#10;Always" class="mt-1 block w-full rounded-xl border-border shadow-sm focus:border-primary focus:ring focus:ring-primary focus:ring-opacity-50 transition-colors">{{ old('default_options') }}</textarea>
                                         <x-input-error :messages="$errors->get('default_options')" class="mt-2" />
                                     </div>
                                 </template>
@@ -197,8 +197,24 @@
 
                                         </div>
 
+                                        <!-- Answer Format Selector -->
+                                        <div class="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center gap-3">
+                                            <label :for="'items_' + index + '_response_type'" class="text-xs font-semibold text-foreground/60 uppercase tracking-wider">Answer Type</label>
+                                            <select :id="'items_' + index + '_response_type'"
+                                                    x-model="item.response_type"
+                                                    @change="if (item.response_type === 'text') { item.useCustomOptions = false; item.options = ''; }"
+                                                    :name="'items['+index+'][response_type]'"
+                                                    class="rounded-lg border-border text-xs py-1.5 px-2.5 bg-white">
+                                                <option value="default">Category Default (Options / Scale)</option>
+                                                <option value="text">Textbox / Short Answer</option>
+                                            </select>
+                                            <span x-show="item.response_type === 'text'" x-cloak class="text-xs text-foreground/50">
+                                                Students will see a free-text input box for this question.
+                                            </span>
+                                        </div>
+
                                         <!-- Per-Question Custom Options (Multiple Choice Only) -->
-                                        <div x-show="scaleType === 'multiple_choice_unscored'" x-cloak class="mt-4 pt-3 border-t border-border/60">
+                                        <div x-show="scaleType === 'multiple_choice_unscored' && item.response_type !== 'text'" x-cloak class="mt-4 pt-3 border-t border-border/60">
                                             <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <label class="inline-flex items-center gap-2 text-xs font-medium text-foreground/80 cursor-pointer select-none">
                                                     <input type="checkbox"
@@ -221,6 +237,112 @@
                                                           rows="3"
                                                           placeholder="e.g.&#10;Option A&#10;Option B&#10;Option C"
                                                           class="block w-full rounded-xl border-primary/20 shadow-sm focus:border-primary focus:ring focus:ring-primary focus:ring-opacity-20 transition-all text-sm py-2 px-3"></textarea>
+                                            </div>
+                                        </div>
+
+                                        <!-- Conditional / Branching Logic -->
+                                        <div class="mt-4 pt-3 border-t border-border/60">
+                                            <input type="hidden" :name="'items['+index+'][is_conditional]'" :value="item.isConditional ? '1' : '0'">
+                                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                                <label class="inline-flex items-center gap-2 text-xs font-medium text-foreground/80 cursor-pointer select-none">
+                                                    <input type="checkbox"
+                                                           x-model="item.isConditional"
+                                                           @change="toggleConditional(item)"
+                                                           class="rounded border-border text-primary focus:ring-primary">
+                                                    <span>Conditional question (only show based on earlier answer)</span>
+                                                </label>
+                                                <span x-show="!item.isConditional" class="text-xs text-foreground/50">
+                                                    Always shown to students
+                                                </span>
+                                            </div>
+
+                                            <div x-show="item.isConditional" x-cloak class="mt-3 space-y-3">
+                                                <template x-if="availableParentItems(item).length === 0">
+                                                    <p class="text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                                                        No earlier questions are available in this category yet. A conditional question must reference an earlier question (lower Item #).
+                                                    </p>
+                                                </template>
+
+                                                <template x-for="(group, gIdx) in item.conditionGroups" :key="gIdx">
+                                                    <div class="space-y-2">
+                                                        <div x-show="gIdx > 0" class="flex items-center gap-2 my-1">
+                                                            <span class="px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider rounded bg-amber-100 text-amber-800 border border-amber-200">OR</span>
+                                                            <div class="flex-1 h-px bg-border/60"></div>
+                                                        </div>
+
+                                                        <div class="p-3 rounded-xl bg-muted/25 border border-border/70 space-y-2.5">
+                                                            <div class="flex items-center justify-between gap-2">
+                                                                <span class="text-[11px] font-semibold uppercase tracking-wider text-foreground/60">
+                                                                    Condition Group <span x-text="gIdx + 1"></span> <span class="font-normal">(all rules in this group must match)</span>
+                                                                </span>
+                                                                <button type="button"
+                                                                        x-show="item.conditionGroups.length > 1"
+                                                                        @click="removeConditionGroup(item, gIdx)"
+                                                                        class="text-xs text-destructive hover:underline">
+                                                                    Remove Group
+                                                                </button>
+                                                            </div>
+
+                                                            <template x-for="(rule, rIdx) in group.rules" :key="rIdx">
+                                                                <div class="p-2.5 rounded-lg bg-white border border-border/70 space-y-2">
+                                                                    <div x-show="rIdx > 0" class="text-[11px] font-bold uppercase tracking-wider text-primary">AND</div>
+                                                                    <div class="flex flex-col sm:flex-row sm:items-center gap-2">
+                                                                        <div class="flex-1">
+                                                                            <label class="block text-[11px] font-semibold text-foreground/60 uppercase mb-1">Show when question</label>
+                                                                            <select x-model="rule.parent_item_number"
+                                                                                    x-effect="$nextTick(() => { $el.value = String(rule.parent_item_number ?? ''); })"
+                                                                                    @change="rule.trigger_values = []"
+                                                                                    :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][parent_item_number]'"
+                                                                                    class="block w-full rounded-lg border-border text-xs py-2 px-2.5 bg-white">
+                                                                                <option value="">Select earlier question...</option>
+                                                                                <template x-for="parent in availableParentItems(item)" :key="parent.uid">
+                                                                                    <option :value="String(parent.item_number)" :selected="String(parent.item_number) === String(rule.parent_item_number)" x-text="'Q' + parent.item_number + ': ' + (parent.prompt ? parent.prompt.slice(0, 60) : '(Untitled)')"></option>
+                                                                                </template>
+                                                                            </select>
+                                                                        </div>
+                                                                        <button type="button"
+                                                                                x-show="group.rules.length > 1"
+                                                                                @click="removeConditionRule(item, gIdx, rIdx)"
+                                                                                class="self-end text-xs text-destructive hover:underline px-2 py-2">
+                                                                            Remove
+                                                                        </button>
+                                                                    </div>
+
+                                                                    <div x-show="rule.parent_item_number !== ''">
+                                                                        <span class="block text-[11px] font-semibold text-foreground/60 uppercase mb-1">Matches any of these answers:</span>
+                                                                        <div class="flex flex-wrap gap-2">
+                                                                            <template x-for="opt in optionsForParent(rule.parent_item_number)" :key="opt">
+                                                                                <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-muted/15 text-xs cursor-pointer hover:bg-muted/30">
+                                                                                    <input type="checkbox"
+                                                                                           :value="opt"
+                                                                                           x-model="rule.trigger_values"
+                                                                                           :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][trigger_values][]'"
+                                                                                           class="rounded border-border text-primary focus:ring-primary">
+                                                                                    <span x-text="opt"></span>
+                                                                                </label>
+                                                                            </template>
+                                                                            <template x-if="optionsForParent(rule.parent_item_number).length === 0">
+                                                                                <span class="text-xs italic text-foreground/50">Define options or scale range on the parent question first.</span>
+                                                                            </template>
+                                                                        </div>
+                                                                    </div>
+                                                                </div>
+                                                            </template>
+
+                                                            <button type="button"
+                                                                    @click="addConditionRule(group)"
+                                                                    class="text-xs font-medium text-primary hover:underline">
+                                                                + Add AND Condition
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </template>
+
+                                                <button type="button"
+                                                        @click="addConditionGroup(item)"
+                                                        class="text-xs font-semibold text-primary hover:underline">
+                                                    + Add OR Condition Group
+                                                </button>
                                             </div>
                                         </div>
 
@@ -327,11 +449,25 @@
             if (typeof oldItems === 'object' && oldItems !== null && !Array.isArray(oldItems)) {
                 oldItems = Object.values(oldItems);
             }
-            oldItems = oldItems.map(item => ({
-                ...item,
-                uid: item.uid || 'existing_' + Date.now() + Math.random(),
-                useCustomOptions: (item.options && item.options.trim() !== '') ? true : false
-            }));
+            oldItems = oldItems.map(item => {
+                const rawGroups = Array.isArray(item.condition_groups) ? item.condition_groups : Object.values(item.condition_groups || {});
+                const normalizedGroups = rawGroups.map(g => ({
+                    rules: (Array.isArray(g?.rules) ? g.rules : Object.values(g?.rules || {})).map(r => ({
+                        parent_item_number: r?.parent_item_number !== undefined && r?.parent_item_number !== null ? String(r.parent_item_number) : '',
+                        trigger_values: Array.isArray(r?.trigger_values) ? r.trigger_values.map(String) : []
+                    }))
+                })).filter(g => g.rules.length > 0);
+                const isCond = Boolean(Number(item.is_conditional) || item.is_conditional === true || normalizedGroups.length > 0);
+
+                return {
+                    ...item,
+                    uid: item.uid || 'existing_' + Date.now() + Math.random(),
+                    response_type: item.response_type === 'text' ? 'text' : 'default',
+                    useCustomOptions: (item.response_type !== 'text' && item.options && item.options.trim() !== '') ? true : false,
+                    isConditional: isCond,
+                    conditionGroups: normalizedGroups.length > 0 ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
+                };
+            });
 
             if (oldItems.length === 0) {
                 oldItems = [{
@@ -339,7 +475,10 @@
                     item_number: 1,
                     prompt: '',
                     options: '',
+                    response_type: 'default',
                     useCustomOptions: false,
+                    isConditional: false,
+                    conditionGroups: [{ rules: [{ parent_item_number: '', trigger_values: [] }] }],
                     question_subcategory_id: ''
                 }];
             }
@@ -358,6 +497,7 @@
                 scaleType: '{{ old("scale_type", 'numeric_scale') }}',
                 scaleMin: @json(old('scale_min', '')),
                 scaleMax: @json(old('scale_max', '')),
+                defaultOptionsText: @json(old('default_options', '')),
                 scaleLabels: @json(old('scale_labels', (object)[])),
                 items: oldItems,
                 subcategories: oldSubcategories,
@@ -384,7 +524,10 @@
                             item_number: maxNum,
                             prompt: line,
                             options: '',
+                            response_type: 'default',
                             useCustomOptions: false,
+                            isConditional: false,
+                            conditionGroups: [{ rules: [{ parent_item_number: '', trigger_values: [] }] }],
                             question_subcategory_id: this.bulkAddTargetSubId || ''
                         });
                     });
@@ -407,9 +550,55 @@
                         item_number: nextNum,
                         prompt: '',
                         options: '',
+                        response_type: 'default',
                         useCustomOptions: false,
+                        isConditional: false,
+                        conditionGroups: [{ rules: [{ parent_item_number: '', trigger_values: [] }] }],
                         question_subcategory_id: subId || ''
                     });
+                },
+                availableParentItems(item) {
+                    const currentNum = parseInt(item.item_number) || 0;
+                    return this.items
+                        .filter(other => other.uid !== item.uid && other.response_type !== 'text' && (parseInt(other.item_number) || 0) < currentNum)
+                        .sort((a, b) => (parseInt(a.item_number) || 0) - (parseInt(b.item_number) || 0));
+                },
+                optionsForParent(parentItemNumber) {
+                    const parentNum = parseInt(parentItemNumber);
+                    if (isNaN(parentNum)) return [];
+                    if (this.scaleType === 'numeric_scale') {
+                        const min = parseInt(this.scaleMin);
+                        const max = parseInt(this.scaleMax);
+                        if (isNaN(min) || isNaN(max) || max < min) return [];
+                        const opts = [];
+                        for (let n = min; n <= max; n++) opts.push(String(n));
+                        return opts;
+                    }
+                    const parent = this.items.find(i => parseInt(i.item_number) === parentNum);
+                    const customLines = (parent && parent.options) ? parent.options.split('\n').map(l => l.trim()).filter(Boolean) : [];
+                    if (customLines.length > 0) return customLines;
+                    return (this.defaultOptionsText || '').split('\n').map(l => l.trim()).filter(Boolean);
+                },
+                toggleConditional(item) {
+                    if (item.isConditional && (!item.conditionGroups || item.conditionGroups.length === 0)) {
+                        item.conditionGroups = [{ rules: [{ parent_item_number: '', trigger_values: [] }] }];
+                    }
+                },
+                addConditionGroup(item) {
+                    item.conditionGroups.push({ rules: [{ parent_item_number: '', trigger_values: [] }] });
+                },
+                removeConditionGroup(item, gIdx) {
+                    if (item.conditionGroups.length > 1) {
+                        item.conditionGroups.splice(gIdx, 1);
+                    }
+                },
+                addConditionRule(group) {
+                    group.rules.push({ parent_item_number: '', trigger_values: [] });
+                },
+                removeConditionRule(item, gIdx, rIdx) {
+                    if (item.conditionGroups[gIdx].rules.length > 1) {
+                        item.conditionGroups[gIdx].rules.splice(rIdx, 1);
+                    }
                 },
                 removeItem(index) {
                     this.items.splice(index, 1);

@@ -181,8 +181,10 @@ class QuestionBankController extends Controller
 
             // Save items if provided
             if (!empty($validated['items'])) {
+                $itemsByNumber = [];
                 foreach ($validated['items'] as $itemData) {
-                    $options = $isMultipleChoice
+                    $responseType = (($itemData['response_type'] ?? null) === 'text') ? 'text' : null;
+                    $options = ($isMultipleChoice && $responseType !== 'text')
                         ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
                         : null;
 
@@ -191,14 +193,18 @@ class QuestionBankController extends Controller
                         $subcatId = $subcatMap[$subcatId];
                     }
 
-                    QuestionItem::create([
+                    $createdItem = QuestionItem::create([
                         'question_category_id' => $category->id,
                         'item_number' => $itemData['item_number'],
                         'prompt' => $itemData['prompt'],
                         'options' => $options,
+                        'response_type' => $responseType,
                         'question_subcategory_id' => $subcatId,
                     ]);
+                    $itemsByNumber[(int) $createdItem->item_number] = $createdItem;
                 }
+
+                $this->syncCategoryConditions($category, $validated['items'], $itemsByNumber);
             }
 
             app(\App\Services\ActivityLogService::class)->log(
@@ -220,7 +226,7 @@ class QuestionBankController extends Controller
     public function edit(QuestionCategory $category)
     {
         $this->authorize('update', $category);
-        $category->load(['questionItems', 'yearLevelAssignments', 'correlatedPairs.itemA', 'correlatedPairs.itemB', 'interpretationRanges', 'subcategories']);
+        $category->load(['questionItems.conditions.parentItem', 'yearLevelAssignments', 'correlatedPairs.itemA', 'correlatedPairs.itemB', 'interpretationRanges', 'subcategories']);
         return view('staff.question-bank.edit', compact('category'));
     }
 
@@ -349,9 +355,11 @@ class QuestionBankController extends Controller
 
             // Sync items (strictly scoped to $category)
             $existingIds = [];
+            $itemsByNumber = [];
             if (!empty($validated['items'])) {
                 foreach ($validated['items'] as $itemData) {
-                    $options = $isMultipleChoice
+                    $responseType = (($itemData['response_type'] ?? null) === 'text') ? 'text' : null;
+                    $options = ($isMultipleChoice && $responseType !== 'text')
                         ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
                         : null;
 
@@ -375,9 +383,11 @@ class QuestionBankController extends Controller
                                 'item_number' => $itemData['item_number'],
                                 'prompt' => $itemData['prompt'],
                                 'options' => $options,
+                                'response_type' => $responseType,
                                 'question_subcategory_id' => $subcatId,
                             ]);
                             $existingIds[] = $item->id;
+                            $itemsByNumber[(int) $item->item_number] = $item;
                         }
                     } else {
                         $newItem = QuestionItem::create([
@@ -385,15 +395,26 @@ class QuestionBankController extends Controller
                             'item_number' => $itemData['item_number'],
                             'prompt' => $itemData['prompt'],
                             'options' => $options,
+                            'response_type' => $responseType,
                             'question_subcategory_id' => $subcatId,
                         ]);
                         $existingIds[] = $newItem->id;
+                        $itemsByNumber[(int) $newItem->item_number] = $newItem;
                     }
                 }
             }
 
+            // Clear conditions on surviving items before deleting removed items so unreferenced parents can be removed,
+            // while still enforcing restrictOnDelete if any surviving item still references a removed parent.
+            \App\Models\QuestionItemCondition::whereIn('dependent_item_id', $existingIds)->delete();
+
             // Delete removed items
             $category->questionItems()->whereNotIn('id', $existingIds)->delete();
+
+            // Re-create conditions via Eloquent so model-level safeguards execute
+            if (!empty($validated['items'])) {
+                $this->syncCategoryConditions($category, $validated['items'], $itemsByNumber);
+            }
 
             // Handle pairs (strictly scoped to $category)
             $existingPairIds = [];
@@ -468,6 +489,7 @@ class QuestionBankController extends Controller
         $categoryLabel = $category->label();
 
         DB::transaction(function () use ($category, $categoryId, $categoryLabel) {
+            $category->conditions()->delete();
             $category->questionItems()->delete();
             $category->yearLevelAssignments()->delete();
             $category->delete();
@@ -825,5 +847,62 @@ class QuestionBankController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Persist conditional rules for category items using Eloquent create() so model safeguards execute.
+     *
+     * @param  array<int|string, array<string, mixed>>  $rawItems
+     * @param  array<int, QuestionItem>  $itemsByNumber
+     */
+    private function syncCategoryConditions(QuestionCategory $category, array $rawItems, array $itemsByNumber): void
+    {
+        foreach ($rawItems as $itemData) {
+            if (! filter_var($itemData['is_conditional'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                continue;
+            }
+
+            $dependent = $itemsByNumber[(int) $itemData['item_number']] ?? null;
+            if (! $dependent) {
+                continue;
+            }
+
+            $groups = is_array($itemData['condition_groups'] ?? null) ? $itemData['condition_groups'] : [];
+            $groupIndex = 0;
+
+            foreach ($groups as $group) {
+                $rules = is_array($group['rules'] ?? null) ? $group['rules'] : [];
+                if ($rules === []) {
+                    continue;
+                }
+
+                foreach ($rules as $rule) {
+                    $parentNum = isset($rule['parent_item_number']) ? (int) $rule['parent_item_number'] : null;
+                    $parent = $parentNum !== null ? ($itemsByNumber[$parentNum] ?? null) : null;
+                    if (! $parent) {
+                        continue;
+                    }
+
+                    $triggerValues = is_array($rule['trigger_values'] ?? null)
+                        ? array_values(array_filter(array_map(static fn ($v) => trim((string) $v), $rule['trigger_values']), static fn (string $v): bool => $v !== ''))
+                        : [];
+
+                    if ($triggerValues === []) {
+                        continue;
+                    }
+
+                    \App\Models\QuestionItemCondition::create([
+                        'question_category_id' => $category->id,
+                        'dependent_item_id' => $dependent->id,
+                        'parent_item_id' => $parent->id,
+                        'group_index' => $groupIndex,
+                        'operator' => 'in',
+                        'trigger_values' => $triggerValues,
+                    ]);
+                }
+
+                $groupIndex++;
+            }
+        }
     }
 }

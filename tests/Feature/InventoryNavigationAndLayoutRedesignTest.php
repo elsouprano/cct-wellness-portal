@@ -147,7 +147,7 @@ class InventoryNavigationAndLayoutRedesignTest extends TestCase
         $response->assertSee('Question', false);
         $response->assertSee('data-q-index="0"', false);
         $response->assertSee('pageSize: 3', false);
-        $response->assertSee('qIndex <= 0 && 0 < (qIndex + pageSize)', false);
+        $response->assertSee('isItemVisibleOnCurrentPage(1, 1)', false);
         $response->assertSee('questionRangeLabel(', false);
         $response->assertSee('min-h-[44px]', false);
         $response->assertSee('toggleInstructions(', false);

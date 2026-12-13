@@ -12,6 +12,7 @@ class QuestionItem extends Model
         'item_number',
         'prompt',
         'options',
+        'response_type',
         'allow_multiple',
         'is_required',
         'subscale_tag'
@@ -21,10 +22,29 @@ class QuestionItem extends Model
         'options' => 'array',
         'allow_multiple' => 'boolean',
         'is_required' => 'boolean',
+        'archived_at' => 'datetime',
     ];
+
+    protected static function booted(): void
+    {
+        static::updating(function (self $item): void {
+            if ($item->isDirty('archived_at') && $item->archived_at !== null && $item->hasActiveDependents()) {
+                throw new \InvalidArgumentException('Cannot archive a parent question while active dependent questions reference it.');
+            }
+        });
+    }
+
+    public function isTextResponse(): bool
+    {
+        return $this->response_type === 'text';
+    }
 
     public function allowsMultiple(?QuestionCategory $category = null): bool
     {
+        if ($this->isTextResponse()) {
+            return false;
+        }
+
         if ($this->allow_multiple !== null) {
             return (bool) $this->allow_multiple;
         }
@@ -41,6 +61,10 @@ class QuestionItem extends Model
      */
     public function effectiveOptions(?QuestionCategory $category = null): array
     {
+        if ($this->isTextResponse()) {
+            return [];
+        }
+
         $custom = is_array($this->options)
             ? array_values(array_filter(array_map(static fn ($v) => trim((string) $v), $this->options), static fn (string $v) => $v !== ''))
             : [];
@@ -110,6 +134,10 @@ class QuestionItem extends Model
                 continue;
             }
 
+            if (($item['response_type'] ?? null) === 'text') {
+                continue;
+            }
+
             $itemOpts = self::parseOptionsText(is_string($item['options'] ?? null) ? $item['options'] : null);
             if ($itemOpts !== null) {
                 if (count($itemOpts) < 2) {
@@ -131,5 +159,26 @@ class QuestionItem extends Model
     public function subcategory()
     {
         return $this->belongsTo(QuestionSubcategory::class, 'question_subcategory_id');
+    }
+
+    public function conditions()
+    {
+        return $this->hasMany(QuestionItemCondition::class, 'dependent_item_id')
+            ->orderBy('group_index')
+            ->orderBy('id');
+    }
+
+    public function dependentConditions()
+    {
+        return $this->hasMany(QuestionItemCondition::class, 'parent_item_id');
+    }
+
+    public function hasActiveDependents(): bool
+    {
+        return $this->dependentConditions()
+            ->whereHas('dependentItem', static function ($query): void {
+                $query->whereNull('archived_at');
+            })
+            ->exists();
     }
 }

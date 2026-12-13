@@ -39,6 +39,11 @@ class QuestionCategory extends Model
         return $this->hasMany(QuestionItem::class)->orderBy('item_number');
     }
 
+    public function conditions()
+    {
+        return $this->hasMany(QuestionItemCondition::class, 'question_category_id');
+    }
+
     public function subcategories()
     {
         return $this->hasMany(QuestionSubcategory::class)->orderBy('display_order');

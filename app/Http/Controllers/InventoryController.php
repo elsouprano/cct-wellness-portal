@@ -12,19 +12,26 @@ use App\Models\InventorySubmission;
 use App\Models\InventoryResponse;
 use App\Models\InventoryItemTiming;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use App\Services\InventoryScoringService;
 use App\Services\DashboardStatsService;
+use App\Services\QuestionConditionEvaluator;
 
 class InventoryController extends Controller
 {
     protected $scoringService;
     protected $flaggingService;
+    protected QuestionConditionEvaluator $conditionEvaluator;
 
-    public function __construct(InventoryScoringService $scoringService, \App\Services\InventoryFlaggingService $flaggingService)
-    {
+    public function __construct(
+        InventoryScoringService $scoringService,
+        \App\Services\InventoryFlaggingService $flaggingService,
+        ?QuestionConditionEvaluator $conditionEvaluator = null
+    ) {
         $this->scoringService = $scoringService;
         $this->flaggingService = $flaggingService;
+        $this->conditionEvaluator = $conditionEvaluator ?? app(QuestionConditionEvaluator::class);
     }
 
     public function index(Request $request)
@@ -119,7 +126,7 @@ class InventoryController extends Controller
         // Pull categories and items from DB
         $inventoryConfig = QuestionCategory::where('academic_year_id', $currentYear->id)
             ->forYearLevel($yearLevel, $currentYear->id)
-            ->with(['questionItems.subcategory'])
+            ->with(['questionItems.subcategory', 'questionItems.conditions.parentItem'])
             ->orderBy('display_order')
             ->get();
 
@@ -133,7 +140,31 @@ class InventoryController extends Controller
             $stepIndex = 1;
             foreach ($inventoryConfig as $data) {
                 $catResponses = $existingResponses[$data->name] ?? [];
-                if (count($catResponses) >= $data->questionItems->count()) {
+                $eval = $this->conditionEvaluator->evaluateCategory($data, $catResponses);
+                $visibleSet = array_flip($eval['visible_items']);
+
+                $allVisibleRequiredAnswered = true;
+                foreach ($data->questionItems as $qItem) {
+                    $num = (int) $qItem->item_number;
+                    $isRequired = $qItem->is_required ?? true;
+                    if (! isset($visibleSet[$num]) || ! $isRequired) {
+                        continue;
+                    }
+                    $val = $catResponses[$num] ?? null;
+                    if ($val === null || trim((string) $val) === '') {
+                        $allVisibleRequiredAnswered = false;
+                        break;
+                    }
+                }
+
+                // Filter out any orphaned hidden draft responses before hydrating view
+                if (! empty($eval['hidden_items']) && isset($existingResponses[$data->name])) {
+                    foreach ($eval['hidden_items'] as $hiddenNum) {
+                        unset($existingResponses[$data->name][$hiddenNum]);
+                    }
+                }
+
+                if ($allVisibleRequiredAnswered) {
                     $startStep = $stepIndex + 1;
                 } else {
                     break;
@@ -142,6 +173,17 @@ class InventoryController extends Controller
             }
             if ($startStep > count($inventoryConfig)) {
                 $startStep = count($inventoryConfig);
+            }
+        } else {
+            // Still sanitize any orphaned hidden responses before hydrating view
+            foreach ($inventoryConfig as $data) {
+                $catResponses = $existingResponses[$data->name] ?? [];
+                $eval = $this->conditionEvaluator->evaluateCategory($data, $catResponses);
+                if (! empty($eval['hidden_items']) && isset($existingResponses[$data->name])) {
+                    foreach ($eval['hidden_items'] as $hiddenNum) {
+                        unset($existingResponses[$data->name][$hiddenNum]);
+                    }
+                }
             }
         }
 
@@ -188,23 +230,10 @@ class InventoryController extends Controller
             return redirect()->route('inventory.index')->with('error', 'The assessment window is currently closed.');
         }
 
-        // Build validation rules
-        $rules = [
-            'consent_checkbox' => 'required|accepted',
-            'signature_type' => 'required|in:drawn,typed',
-            'signature_data' => $this->signatureDataRules($request->input('signature_type')),
-            'signature_font' => 'nullable|string|max:100',
-        ];
-        $messages = [
-            'consent_checkbox.required' => 'You must check the agreement box.',
-            'signature_data.required' => 'You must provide a signature.',
-            'signature_data.regex' => 'Invalid drawn signature format.',
-        ];
-        
         $academicYearModel = $currentYear;
         $categories = QuestionCategory::where('academic_year_id', $academicYearModel->id)
             ->forYearLevel($yearLevel, $academicYearModel->id)
-            ->with('questionItems')
+            ->with('questionItems.conditions')
             ->get();
 
         if ($categories->isEmpty()) {
@@ -212,30 +241,33 @@ class InventoryController extends Controller
         }
 
         $categoriesByName = $categories->keyBy('name');
-        foreach ($categories as $category) {
-            foreach ($category->questionItems as $item) {
-                $rules["responses.{$category->name}.{$item->item_number}"] = $this->itemResponseRules($category, $item);
-                $rules["timings.{$category->name}.{$item->item_number}"] = 'required|integer|min:0';
-                $messages["responses.{$category->name}.{$item->item_number}.required"] = "Please answer all questions in the {$category->name} section.";
-            }
-        }
-
-        $validated = $request->validate($rules, $messages);
-
         $alreadySubmitted = false;
 
-        DB::transaction(function () use ($validated, $submission, $categoriesByName, &$alreadySubmitted) {
-            // Lock submission row to prevent concurrent double-submit race condition
+        DB::transaction(function () use ($request, $submission, $categories, $categoriesByName, &$alreadySubmitted) {
+            // 1. Lock submission row to prevent concurrent double-submit race condition
             $lockedSubmission = InventorySubmission::where('id', $submission->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
+            // 2. Reject already-completed submissions (historical records remain immutable)
             if ($lockedSubmission->submitted_at) {
                 $alreadySubmitted = true;
                 return;
             }
 
+            // 3. Load saved active-draft responses
+            $savedByCategory = InventoryResponse::where('inventory_submission_id', $lockedSubmission->id)
+                ->get(['category', 'item_number', 'response_value'])
+                ->groupBy('category')
+                ->map(fn ($rows) => $rows->pluck('response_value', 'item_number')->all())
+                ->all();
+
+            // 4-6. Merge effective response state, evaluate conditions, and validate visible items only
+            $result = $this->evaluateAndValidateCategories($request, $categories, $savedByCategory, true);
+            $validated = $result['validated'];
+
             $now = now();
+            // 7. Save visible responses and timing records (only after validation succeeds)
             $responsesData = $this->buildResponseUpsertRows(
                 $lockedSubmission->id,
                 $validated['responses'] ?? [],
@@ -271,6 +303,12 @@ class InventoryController extends Controller
                 );
             }
 
+            // 8. Delete stale draft responses and timings for hidden (or cleared) items
+            $this->deleteStaleDraftItems(
+                $lockedSubmission->id,
+                $result['cleanup_by_category']
+            );
+
             $lockedSubmission->update([
                 'submitted_at' => now(),
                 'consent_given_at' => now(),
@@ -279,6 +317,10 @@ class InventoryController extends Controller
                 'signature_data' => $validated['signature_data'],
                 'signature_font' => $validated['signature_font'] ?? null,
             ]);
+
+            // Ensure scoring and flagging read the freshly committed visible responses & timings
+            $lockedSubmission->unsetRelation('responses');
+            $lockedSubmission->unsetRelation('timings');
 
             // Clear any preexisting scores or flags before inserting to prevent duplication
             $lockedSubmission->scores()->delete();
@@ -350,14 +392,30 @@ class InventoryController extends Controller
                 'signature_data.regex' => 'Invalid drawn signature format.',
             ]);
             
-            $submission->update([
-                'consent_given_at' => now(),
-                'consent_version' => '1.0',
-                'signature_type' => $validated['signature_type'],
-                'signature_data' => $validated['signature_data'],
-                'signature_font' => $validated['signature_font'] ?? null,
-            ]);
-            
+            $consentCompleted = false;
+            DB::transaction(function () use ($submission, $validated, &$consentCompleted) {
+                $lockedSubmission = InventorySubmission::where('id', $submission->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                if ($lockedSubmission->submitted_at) {
+                    $consentCompleted = true;
+                    return;
+                }
+
+                $lockedSubmission->update([
+                    'consent_given_at' => now(),
+                    'consent_version' => '1.0',
+                    'signature_type' => $validated['signature_type'],
+                    'signature_data' => $validated['signature_data'],
+                    'signature_font' => $validated['signature_font'] ?? null,
+                ]);
+            });
+
+            if ($consentCompleted) {
+                return response()->json(['message' => 'Invalid or completed submission'], 400);
+            }
+
             return response()->json(['success' => true]);
         }
         
@@ -365,28 +423,42 @@ class InventoryController extends Controller
         $catModel = QuestionCategory::where('academic_year_id', $currentYear->id)
             ->forYearLevel($yearLevel, $currentYear->id)
             ->where('name', $category)
-            ->with('questionItems')
+            ->with('questionItems.conditions')
             ->first();
         
         if (!$catModel) {
             return response()->json(['message' => 'Invalid category'], 400);
         }
-        
-        $rules = [];
-        $messages = [];
-        foreach ($catModel->questionItems as $item) {
-            $rules["responses.{$category}.{$item->item_number}"] = $this->itemResponseRules($catModel, $item);
-            $rules["timings.{$category}.{$item->item_number}"] = 'nullable|integer|min:0';
-            $messages["responses.{$category}.{$item->item_number}.required"] = "Item {$item->item_number} is required.";
-        }
-        
-        $validated = $request->validate($rules, $messages);
 
-        DB::transaction(function () use ($validated, $submission, $category, $catModel) {
+        $invalidOrCompleted = false;
+
+        DB::transaction(function () use ($request, $submission, $category, $catModel, &$invalidOrCompleted) {
+            $lockedSubmission = InventorySubmission::where('id', $submission->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            if ($lockedSubmission->submitted_at) {
+                $invalidOrCompleted = true;
+                return;
+            }
+
+            $savedCat = InventoryResponse::where('inventory_submission_id', $lockedSubmission->id)
+                ->where('category', $category)
+                ->pluck('response_value', 'item_number')
+                ->all();
+
+            $result = $this->evaluateAndValidateCategories(
+                $request,
+                collect([$catModel]),
+                [$category => $savedCat],
+                false
+            );
+            $validated = $result['validated'];
+
             $now = now();
-            if (isset($validated['responses'][$category])) {
+            if (! empty($validated['responses'][$category])) {
                 $responsesData = $this->buildResponseUpsertRows(
-                    $submission->id,
+                    $lockedSubmission->id,
                     [$category => $validated['responses'][$category]],
                     collect([$category => $catModel]),
                     $now
@@ -400,12 +472,12 @@ class InventoryController extends Controller
                 }
             }
 
-            if (isset($validated['timings'][$category])) {
+            if (! empty($validated['timings'][$category])) {
                 $timingsData = [];
                 foreach ($validated['timings'][$category] as $itemNumber => $timeMs) {
                     if ($timeMs !== null) {
                         $timingsData[] = [
-                            'inventory_submission_id' => $submission->id,
+                            'inventory_submission_id' => $lockedSubmission->id,
                             'category' => $category,
                             'item_number' => $itemNumber,
                             'time_spent_ms' => $timeMs,
@@ -422,7 +494,16 @@ class InventoryController extends Controller
                     );
                 }
             }
+
+            $this->deleteStaleDraftItems(
+                $lockedSubmission->id,
+                $result['cleanup_by_category']
+            );
         });
+
+        if ($invalidOrCompleted) {
+            return response()->json(['message' => 'Invalid or completed submission'], 400);
+        }
         
         return response()->json(['success' => true]);
     }
@@ -511,6 +592,10 @@ class InventoryController extends Controller
                 $fail('Invalid response value.');
             }
         };
+
+        if ($item->isTextResponse()) {
+            return [$requiredRule, $scalarCheck, 'string', 'max:500'];
+        }
 
         if ($category->scale_type === 'numeric_scale' && $category->scale_min !== null && $category->scale_max !== null) {
             return [$requiredRule, $scalarCheck, 'integer', "min:{$category->scale_min}", "max:{$category->scale_max}"];
@@ -674,6 +759,129 @@ class InventoryController extends Controller
         $tokens = $this->parseMultiSelectTokens($value, $allowed) ?? [];
 
         return implode(', ', $tokens);
+    }
+
+    /**
+     * Merge saved draft answers with submitted/cleared inputs, evaluate conditional visibility,
+     * and validate only visible items. Throws ValidationException on failure before any writes.
+     *
+     * @param  \Illuminate\Support\Collection<int, QuestionCategory>  $categories
+     * @param  array<string, array<int|string, mixed>>  $savedByCategory
+     * @return array{
+     *     validated: array<string, mixed>,
+     *     cleanup_by_category: array<string, array<int, int>>
+     * }
+     */
+    private function evaluateAndValidateCategories(
+        Request $request,
+        \Illuminate\Support\Collection $categories,
+        array $savedByCategory,
+        bool $isFinalStore
+    ): array {
+        $rules = [];
+        $messages = [];
+        $payload = [
+            'responses' => [],
+            'timings' => [],
+        ];
+
+        if ($isFinalStore) {
+            $rules = [
+                'consent_checkbox' => 'required|accepted',
+                'signature_type' => 'required|in:drawn,typed',
+                'signature_data' => $this->signatureDataRules($request->input('signature_type')),
+                'signature_font' => 'nullable|string|max:100',
+            ];
+            $messages = [
+                'consent_checkbox.required' => 'You must check the agreement box.',
+                'signature_data.required' => 'You must provide a signature.',
+                'signature_data.regex' => 'Invalid drawn signature format.',
+            ];
+            $payload['consent_checkbox'] = $request->input('consent_checkbox');
+            $payload['signature_type'] = $request->input('signature_type');
+            $payload['signature_data'] = $request->input('signature_data');
+            $payload['signature_font'] = $request->input('signature_font');
+        }
+
+        $cleanupByCategory = [];
+
+        foreach ($categories as $category) {
+            $catName = $category->name;
+            $savedCat = $savedByCategory[$catName] ?? [];
+            $submittedCat = (array) $request->input("responses.{$catName}", []);
+            $clearedCat = array_map('intval', (array) $request->input("cleared_items.{$catName}", []));
+            $submittedTimings = (array) $request->input("timings.{$catName}", []);
+
+            $effectiveCat = $this->conditionEvaluator->buildEffectiveResponseMap(
+                $category->questionItems,
+                $savedCat,
+                $submittedCat,
+                $clearedCat
+            );
+
+            $evaluation = $this->conditionEvaluator->evaluateCategory($category, $effectiveCat);
+            $visibleSet = array_flip($evaluation['visible_items']);
+            $cleanupNums = $evaluation['hidden_items'];
+
+            foreach ($category->questionItems as $item) {
+                $num = (int) $item->item_number;
+                if (! isset($visibleSet[$num])) {
+                    continue;
+                }
+
+                $rules["responses.{$catName}.{$num}"] = $this->itemResponseRules($category, $item);
+                $rules["timings.{$catName}.{$num}"] = $isFinalStore ? 'required|integer|min:0' : 'nullable|integer|min:0';
+                $messages["responses.{$catName}.{$num}.required"] = $isFinalStore
+                    ? "Please answer all questions in the {$catName} section."
+                    : "Item {$num} is required.";
+
+                if (array_key_exists($num, $effectiveCat)) {
+                    $payload['responses'][$catName][$num] = $effectiveCat[$num];
+                } elseif (array_key_exists($num, $savedCat) || array_key_exists((string) $num, $savedCat)) {
+                    // Visible item was explicitly cleared; remove any stale draft row after validation
+                    $cleanupNums[] = $num;
+                }
+
+                if (array_key_exists($num, $submittedTimings) || array_key_exists((string) $num, $submittedTimings)) {
+                    $payload['timings'][$catName][$num] = $submittedTimings[$num] ?? $submittedTimings[(string) $num];
+                }
+            }
+
+            if ($cleanupNums !== []) {
+                $cleanupByCategory[$catName] = array_values(array_unique(array_map('intval', $cleanupNums)));
+            }
+        }
+
+        $validated = Validator::make($payload, $rules, $messages)->validate();
+
+        return [
+            'validated' => $validated,
+            'cleanup_by_category' => $cleanupByCategory,
+        ];
+    }
+
+    /**
+     * Delete stale draft response and timing rows for hidden or explicitly cleared items.
+     *
+     * @param  array<string, array<int, int>>  $cleanupByCategory
+     */
+    private function deleteStaleDraftItems(int $submissionId, array $cleanupByCategory): void
+    {
+        foreach ($cleanupByCategory as $catName => $itemNumbers) {
+            if ($itemNumbers === []) {
+                continue;
+            }
+
+            InventoryResponse::where('inventory_submission_id', $submissionId)
+                ->where('category', $catName)
+                ->whereIn('item_number', $itemNumbers)
+                ->delete();
+
+            InventoryItemTiming::where('inventory_submission_id', $submissionId)
+                ->where('category', $catName)
+                ->whereIn('item_number', $itemNumbers)
+                ->delete();
+        }
     }
 
     /**

@@ -71,16 +71,20 @@ class InventoryScoringService
 
         foreach ($groupedByCategory as $categoryName => $catResponses) {
             $cat = $categoryMap[$categoryName] ?? null;
+            $scorableResponses = $catResponses->reject(fn ($r) => $r->questionItem?->isTextResponse() === true);
+            if ($scorableResponses->isEmpty()) {
+                continue;
+            }
             $normalizedSlug = str_replace(['-', ' '], '_', strtolower(trim($categoryName)));
 
             if (in_array($normalizedSlug, ['dass21', 'dass_21'], true)) {
-                $this->scoreDASS21($submission, $categoryName, $catResponses, $cat, $scoresToInsert, $now);
+                $this->scoreDASS21($submission, $categoryName, $scorableResponses, $cat, $scoresToInsert, $now);
             } elseif ($normalizedSlug === 'cat') {
-                $this->scoreCAT($submission, $categoryName, $catResponses, $cat, $scoresToInsert, $now);
+                $this->scoreCAT($submission, $categoryName, $scorableResponses, $cat, $scoresToInsert, $now);
             } elseif ($normalizedSlug === 'learning_style') {
-                $this->scoreLearningStyle($submission, $categoryName, $catResponses, $cat, $scoresToInsert, $now);
+                $this->scoreLearningStyle($submission, $categoryName, $scorableResponses, $cat, $scoresToInsert, $now);
             } else {
-                $this->scoreStandardCategory($submission, $categoryName, $catResponses, $cat, $scoresToInsert, $now);
+                $this->scoreStandardCategory($submission, $categoryName, $scorableResponses, $cat, $scoresToInsert, $now);
             }
         }
 

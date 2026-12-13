@@ -26,21 +26,56 @@
         $sectionInstructions = [];
         $pageSize = 3;
         $sIdx = 1;
+        $conditionEvaluator = app(\App\Services\QuestionConditionEvaluator::class);
         foreach ($inventoryConfig as $catItem) {
             $sectionTitles[$sIdx] = $catItem->label();
             $catResponses = $existingResponses[$catItem->name] ?? [];
+            $initialEval = $conditionEvaluator->evaluateCategory($catItem, $catResponses);
+            $initialVisibleSet = array_flip($initialEval['visible_items']);
+
             $itemNums = [];
             $multiItemNums = [];
-            $firstUnansweredIdx = 0;
+            $conditionsMap = [];
+            $requiredMap = [];
+            $allowedOptionsMap = [];
+            $firstUnansweredVisibleIdx = 0;
             $foundUnanswered = false;
+            $visiblePos = 0;
+
             foreach ($catItem->questionItems->values() as $qPos => $qObj) {
-                $itemNums[] = (int) $qObj->item_number;
-                $savedVal = (string) old('responses.'.$catItem->name.'.'.$qObj->item_number, $catResponses[$qObj->item_number] ?? '');
+                $itemNum = (int) $qObj->item_number;
+                $itemNums[] = $itemNum;
+                $isReq = (bool) ($qObj->is_required ?? true);
+                $requiredMap[$itemNum] = $isReq;
+
+                if ($qObj->relationLoaded('conditions') && $qObj->conditions->isNotEmpty()) {
+                    $rulesList = [];
+                    foreach ($qObj->conditions as $cond) {
+                        $pNum = $cond->parentItem ? (int) $cond->parentItem->item_number : null;
+                        if ($pNum !== null) {
+                            $rulesList[] = [
+                                'group_index' => (int) ($cond->group_index ?? 0),
+                                'parent_item_number' => $pNum,
+                                'operator' => (string) ($cond->operator ?: 'in'),
+                                'trigger_values' => array_values((array) $cond->trigger_values),
+                            ];
+                        }
+                    }
+                    if (! empty($rulesList)) {
+                        $conditionsMap[$itemNum] = $rulesList;
+                    }
+                }
+
+                $isInitiallyVisible = isset($initialVisibleSet[$itemNum]);
+                $savedVal = $isInitiallyVisible
+                    ? (string) old('responses.'.$catItem->name.'.'.$qObj->item_number, $catResponses[$qObj->item_number] ?? '')
+                    : '';
                 $qKey = $catItem->name.'|'.$qObj->item_number;
                 $qAllowed = $qObj->effectiveOptions($catItem);
                 $qAllowMulti = $qObj->allowsMultiple($catItem);
                 if ($qAllowMulti) {
-                    $multiItemNums[] = (int) $qObj->item_number;
+                    $multiItemNums[] = $itemNum;
+                    $allowedOptionsMap[$itemNum] = $qAllowed;
                 }
                 $qOtherOpts = array_values(array_filter(
                     $qAllowed,
@@ -52,9 +87,35 @@
 
                 if ($qAllowMulti) {
                     if ($savedVal !== '') {
-                        $tokens = str_starts_with(trim($savedVal), '[')
-                            ? (json_decode($savedVal, true) ?: [])
-                            : array_map('trim', explode(',', $savedVal));
+                        $trimmedSaved = trim($savedVal);
+                        if (str_starts_with($trimmedSaved, '[')) {
+                            $tokens = json_decode($trimmedSaved, true) ?: [];
+                        } elseif (in_array($trimmedSaved, $qAllowed, true)) {
+                            $tokens = [$trimmedSaved];
+                        } else {
+                            $tokens = [];
+                            $remaining = $trimmedSaved;
+                            $commaOpts = array_values(array_filter($qAllowed, static fn (string $opt): bool => str_contains($opt, ',')));
+                            usort($commaOpts, static fn (string $a, string $b): int => strlen($b) <=> strlen($a));
+                            foreach ($commaOpts as $opt) {
+                                if ($remaining === '') {
+                                    break;
+                                }
+                                $pattern = '/(?:^|,\s*)' . preg_quote($opt, '/') . '(?=,|$)/';
+                                if (preg_match($pattern, $remaining) === 1) {
+                                    $tokens[] = $opt;
+                                    $remaining = trim((string) preg_replace($pattern, '', $remaining, 1), " \t\n\r\0\x0B,");
+                                }
+                            }
+                            if ($remaining !== '') {
+                                foreach (explode(',', $remaining) as $part) {
+                                    $trimmedPart = trim($part);
+                                    if ($trimmedPart !== '' && ! in_array($trimmedPart, $tokens, true)) {
+                                        $tokens[] = $trimmedPart;
+                                    }
+                                }
+                            }
+                        }
                         foreach ((array) $tokens as $tok) {
                             $tokStr = trim((string) $tok);
                             if ($tokStr === '') {
@@ -93,10 +154,14 @@
                 $initialChoices[$qKey] = $chosenRadio;
                 $initialOtherText[$qKey] = $otherSpec;
                 $initialMulti[$qKey] = $selectedMulti;
-                $hasAns = $savedVal !== '';
-                if (! $foundUnanswered && ! $hasAns) {
-                    $firstUnansweredIdx = $qPos;
-                    $foundUnanswered = true;
+
+                if ($isInitiallyVisible) {
+                    $hasAns = $savedVal !== '';
+                    if (! $foundUnanswered && $isReq && ! $hasAns) {
+                        $firstUnansweredVisibleIdx = $visiblePos;
+                        $foundUnanswered = true;
+                    }
+                    $visiblePos++;
                 }
             }
             $instText = $catItem->instructions ?: 'Read each item carefully and choose the answer that best applies to you.';
@@ -104,13 +169,16 @@
                 $instText .= ' Indicate how you generally felt during the past two weeks.';
             }
             $sectionInstructions[$catItem->name] = $instText;
-            $snappedInitialPage = $foundUnanswered ? (int) (floor($firstUnansweredIdx / $pageSize) * $pageSize) : 0;
+            $snappedInitialPage = $foundUnanswered ? (int) (floor($firstUnansweredVisibleIdx / $pageSize) * $pageSize) : 0;
             $sectionMeta[$sIdx] = [
                 'code' => $catItem->name,
                 'title' => $catItem->label(),
                 'count' => count($itemNums),
                 'items' => $itemNums,
                 'multiItems' => $multiItemNums,
+                'conditions' => (object) $conditionsMap,
+                'requiredMap' => (object) $requiredMap,
+                'allowedOptionsMap' => (object) $allowedOptionsMap,
                 'initialQ' => $snappedInitialPage,
                 'isNumericScale' => ($catItem->scale_min !== null && $catItem->scale_max !== null && $catItem->scale_type !== 'multiple_choice_unscored' && $catItem->scale_type !== 'multiple_choice'),
             ];
@@ -227,6 +295,9 @@
             <div class="flex-1 min-w-0 min-h-0 flex flex-col bg-surface">
                 <form id="inventoryForm" method="POST" action="{{ route('inventory.store') }}" novalidate @change="handleFormChange($event)" @keydown.enter="if ($event.target.tagName === 'INPUT' && $event.target.type === 'text') { $event.preventDefault(); nextQuestion(); }" class="flex-1 min-h-0 flex flex-col">
                     @csrf
+                    <template x-for="entry in clearedItemEntries()" :key="entry.key">
+                        <input type="hidden" :name="'cleared_items[' + entry.category + '][]'" :value="entry.itemNumber">
+                    </template>
 
                     <!-- Server Error Alert (if redirected back on final submit) -->
                     @if ($errors->any())
@@ -460,7 +531,7 @@
                                             <span>Instructions</span>
                                         </button>
                                         <span class="text-xs sm:text-sm font-bold text-foreground tabular-nums"
-                                              x-text="questionRangeLabel({{ $qTotal }})">
+                                              x-text="questionRangeLabel(visibleCountForStep({{ $stepIndex }}))">
                                             @if($qTotal <= 1)
                                                 Question 1 of {{ $qTotal }}
                                             @else
@@ -469,8 +540,8 @@
                                         </span>
                                     </div>
                                 </div>
-                                <div class="mt-2 w-full h-1.5 bg-muted rounded-full overflow-hidden" role="progressbar" :aria-valuenow="Math.min({{ max(1, $qTotal) }}, qIndex + pageSize)" aria-valuemin="1" aria-valuemax="{{ max(1, $qTotal) }}" aria-label="Section question progress">
-                                    <div class="h-full bg-primary rounded-full transition-all duration-200" :style="'width: ' + questionProgressPercent({{ max(1, $qTotal) }}) + '%'"></div>
+                                <div class="mt-2 w-full h-1.5 bg-muted rounded-full overflow-hidden" role="progressbar" :aria-valuenow="Math.min(Math.max(1, visibleCountForStep({{ $stepIndex }})), qIndex + pageSize)" aria-valuemin="1" :aria-valuemax="Math.max(1, visibleCountForStep({{ $stepIndex }}))" aria-label="Section question progress">
+                                    <div class="h-full bg-primary rounded-full transition-all duration-200" :style="'width: ' + questionProgressPercent(Math.max(1, visibleCountForStep({{ $stepIndex }}))) + '%'"></div>
                                 </div>
                             </div>
 
@@ -496,13 +567,14 @@
 
                                     @foreach($qItems as $qIdx => $item)
                                         @php
+                                            $isTextItem = $item->isTextResponse();
                                             $itemOptions = $item->effectiveOptions($data);
                                             $isMultiSelect = $item->allowsMultiple($data);
-                                            $isMc = ($isMultiSelect || $data->scale_type === 'multiple_choice_unscored' || $data->scale_type === 'multiple_choice' || ($data->scale_min === null && !empty($itemOptions)));
+                                            $isMc = ! $isTextItem && ($isMultiSelect || $data->scale_type === 'multiple_choice_unscored' || $data->scale_type === 'multiple_choice' || ($data->scale_min === null && !empty($itemOptions)));
                                             $savedValue = (string) old('responses.'.$data->name.'.'.$item->item_number, $existingResponses[$data->name][$item->item_number] ?? '');
                                         @endphp
-                                        <div x-show="qIndex <= {{ $qIdx }} && {{ $qIdx }} < (qIndex + pageSize)"
-                                             @if($qIdx >= $pageSize) x-cloak @endif
+                                        <div x-show="isItemVisibleOnCurrentPage({{ $stepIndex }}, {{ $item->item_number }})"
+                                             x-cloak
                                              :class="hasQuestionError('{{ $data->name }}', {{ $item->item_number }}) ? 'border-border border-l-4 border-l-destructive bg-destructive-subtle/15' : 'border-border/80 bg-surface'"
                                              class="rounded-token-lg border p-5 sm:p-6 transition-colors">
                                             <fieldset data-q-index="{{ $qIdx }}"
@@ -617,7 +689,7 @@
                                                                    placeholder="Please specify...">
                                                         </div>
                                                     @endif
-                                                @elseif($data->scale_min !== null && $data->scale_max !== null)
+                                                @elseif(! $isTextItem && $data->scale_min !== null && $data->scale_max !== null)
                                                     @php
                                                         $scaleLabels = $data->scale_labels ?? [];
                                                         if (empty($scaleLabels)) {
@@ -675,8 +747,10 @@
                                                         <label for="resp_{{ $data->name }}_{{ $item->item_number }}" class="sr-only">Your response</label>
                                                         <input id="resp_{{ $data->name }}_{{ $item->item_number }}"
                                                                type="text"
+                                                               maxlength="500"
                                                                name="responses[{{ $data->name }}][{{ $item->item_number }}]"
                                                                value="{{ $savedValue }}"
+                                                               :value="answers['{{ $data->name }}|{{ $item->item_number }}'] ?? ''"
                                                                data-category="{{ $data->name }}"
                                                                data-item-number="{{ $item->item_number }}"
                                                                @input="onTextInput('{{ $data->name }}', {{ $item->item_number }}, $event.target.value)"
@@ -723,7 +797,7 @@
 
                                 <div class="flex items-center gap-2">
                                     <button type="button"
-                                            x-show="(qIndex + pageSize) < {{ $qTotal }}"
+                                            x-show="(qIndex + pageSize) < visibleCountForStep({{ $stepIndex }})"
                                             @click="nextQuestion()"
                                             :disabled="isSubmitting"
                                             :class="isCurrentPageAnswered() ? 'btn-primary shadow-sm' : 'btn-secondary'"
@@ -733,7 +807,7 @@
 
                                     @if($stepIndex < count($inventoryConfig))
                                         <button type="button"
-                                                x-show="(qIndex + pageSize) >= {{ $qTotal }}"
+                                                x-show="(qIndex + pageSize) >= visibleCountForStep({{ $stepIndex }})"
                                                 x-cloak
                                                 @click="nextStep('{{ $data->name }}')"
                                                 :disabled="isSubmitting"
@@ -744,7 +818,7 @@
                                         </button>
                                     @else
                                         <button type="submit"
-                                                x-show="(qIndex + pageSize) >= {{ $qTotal }}"
+                                                x-show="(qIndex + pageSize) >= visibleCountForStep({{ $stepIndex }})"
                                                 x-cloak
                                                 @click="handleFinalSubmit($event, '{{ $data->name }}')"
                                                 :disabled="isSubmitting"
@@ -781,6 +855,7 @@
                     choices: @json($initialChoices),
                     otherTexts: @json($initialOtherText),
                     multiSelections: @json($initialMulti),
+                    clearedItems: {},
                     invalidKeys: {},
                     instructionsDismissed: {},
                     instructionsToggled: {},
@@ -848,7 +923,7 @@
                             }
                             this.mobileSectionsOpen = false;
                             if (value > 0 && this.sectionMeta[value]) {
-                                const count = this.sectionMeta[value].count || 1;
+                                const count = Math.max(1, this.visibleCountForStep(value));
                                 const maxStart = Math.max(0, Math.floor((count - 1) / this.pageSize) * this.pageSize);
                                 const savedCursor = this.sectionQuestionCursor[value] ?? 0;
                                 this.qIndex = Math.min(maxStart, Math.max(0, Math.floor(savedCursor / this.pageSize) * this.pageSize));
@@ -981,6 +1056,10 @@
                             }
                         }
                         this.recordTiming(category, itemNumber);
+                        if ((this.answers[key] || '').trim() !== '') {
+                            delete this.clearedItems[key];
+                        }
+                        this.reevaluateSection(this.step);
                     },
 
                     isSelected(category, itemNumber, optionValue) {
@@ -993,9 +1072,16 @@
                     },
 
                     onTextInput(category, itemNumber, value) {
+                        const key = `${category}|${itemNumber}`;
                         this.clearQuestionError(category, itemNumber);
-                        this.answers[`${category}|${itemNumber}`] = String(value ?? '');
+                        this.answers[key] = String(value ?? '');
+                        if (this.answers[key].trim() === '') {
+                            this.clearedItems[key] = true;
+                        } else {
+                            delete this.clearedItems[key];
+                        }
                         this.recordTiming(category, itemNumber);
+                        this.reevaluateSection(this.step);
                     },
 
                     handleFormChange(event) {
@@ -1033,8 +1119,15 @@
                                 });
                             } else if ((this.answers[key] || '').trim() !== '') {
                                 this.clearQuestionError(category, itemNumber);
+                                delete this.clearedItems[key];
+                            }
+                            if ((this.answers[key] || '').trim() === '') {
+                                this.clearedItems[key] = true;
+                            } else {
+                                delete this.clearedItems[key];
                             }
                             this.recordTiming(category, itemNumber);
+                            this.reevaluateSection(this.step);
                         } else if (el.type === 'radio') {
                             if (!el.checked) return;
                             const chosenValue = String(el.value);
@@ -1044,6 +1137,7 @@
                                 this.answers[key] = spec !== '' ? `${chosenValue}: ${spec}` : '';
                                 if (spec !== '') {
                                     this.clearQuestionError(category, itemNumber);
+                                    delete this.clearedItems[key];
                                 } else {
                                     delete this.invalidKeys[key];
                                     if (Object.keys(this.invalidKeys).length === 0 && this.errorMessage === 'question') {
@@ -1056,12 +1150,20 @@
                             } else {
                                 this.clearQuestionError(category, itemNumber);
                                 this.answers[key] = chosenValue;
+                                delete this.clearedItems[key];
                             }
                             this.recordTiming(category, itemNumber);
+                            this.reevaluateSection(this.step);
                         } else if (el.type !== 'checkbox' && el.type !== 'hidden') {
                             this.clearQuestionError(category, itemNumber);
                             this.answers[key] = String(el.value ?? '');
+                            if (this.answers[key].trim() === '') {
+                                this.clearedItems[key] = true;
+                            } else {
+                                delete this.clearedItems[key];
+                            }
                             this.recordTiming(category, itemNumber);
+                            this.reevaluateSection(this.step);
                         }
                     },
 
@@ -1124,14 +1226,219 @@
                         return Math.min(100, Math.round((covered / totalQuestions) * 100));
                     },
 
+                    clearedItemEntries() {
+                        return Object.keys(this.clearedItems).map(key => {
+                            const [category, itemNumber] = key.split('|');
+                            return { key, category, itemNumber };
+                        });
+                    },
+
+                    isEmptyAnswer(value) {
+                        if (value === null || value === undefined) return true;
+                        if (Array.isArray(value)) {
+                            return value.filter(v => String(v).trim() !== '').length === 0;
+                        }
+                        return String(value).trim() === '';
+                    },
+
+                    splitSavedMultiSelectString(str, allowedOptions) {
+                        if (allowedOptions.includes(str)) return [str];
+                        const tokens = [];
+                        let remaining = str;
+                        const commaOptions = allowedOptions
+                            .filter(opt => opt.includes(','))
+                            .sort((a, b) => b.length - a.length);
+                        for (const opt of commaOptions) {
+                            if (remaining === '') break;
+                            const escaped = opt.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+                            const re = new RegExp('(?:^|,\\s*)' + escaped + '(?=,|$)');
+                            if (re.test(remaining)) {
+                                tokens.push(opt);
+                                remaining = remaining.replace(re, '').replace(/^[,\s]+|[,\s]+$/g, '');
+                            }
+                        }
+                        if (remaining !== '') {
+                            for (const part of remaining.split(',')) {
+                                const trimmed = part.trim();
+                                if (trimmed !== '' && !tokens.includes(trimmed)) {
+                                    tokens.push(trimmed);
+                                }
+                            }
+                        }
+                        return tokens;
+                    },
+
+                    normalizeAnswerValues(rawAnswer, meta, parentNum) {
+                        if (Array.isArray(rawAnswer)) {
+                            return rawAnswer.map(v => String(v).trim()).filter(Boolean);
+                        }
+                        const str = String(rawAnswer ?? '').trim();
+                        if (str === '') return [];
+                        if (str.startsWith('[')) {
+                            try {
+                                const decoded = JSON.parse(str);
+                                if (Array.isArray(decoded)) {
+                                    return decoded.map(v => String(v).trim()).filter(Boolean);
+                                }
+                            } catch (e) {}
+                        }
+                        if (meta && Array.isArray(meta.multiItems) && meta.multiItems.includes(Number(parentNum))) {
+                            const allowed = (meta.allowedOptionsMap && meta.allowedOptionsMap[parentNum]) ? meta.allowedOptionsMap[parentNum] : [];
+                            return this.splitSavedMultiSelectString(str, allowed);
+                        }
+                        return [str];
+                    },
+
+                    matchesConditionRule(rawAnswer, operator, triggerValues, meta, parentNum) {
+                        if (this.isEmptyAnswer(rawAnswer)) return false;
+                        const candidates = this.normalizeAnswerValues(rawAnswer, meta, parentNum);
+                        const triggers = (triggerValues || []).map(v => String(v).trim()).filter(Boolean);
+                        if (triggers.length === 0) return false;
+                        let matched = false;
+                        for (const cand of candidates) {
+                            for (const trig of triggers) {
+                                if (cand === trig) {
+                                    matched = true;
+                                    break;
+                                }
+                                if (/^others?\b/i.test(trig) && /^others?\s*:/i.test(cand)) {
+                                    matched = true;
+                                    break;
+                                }
+                            }
+                            if (matched) break;
+                        }
+                        if (operator === 'not_in') return !matched;
+                        if (operator === 'in' || operator === 'equals' || !operator) return matched;
+                        return false;
+                    },
+
+                    evaluateCategoryVisibility(stepNum) {
+                        const meta = this.sectionMeta[stepNum];
+                        if (!meta) return { visibility: {}, visibleItems: [], hiddenItems: [] };
+                        const items = meta.items || [];
+                        const condMap = meta.conditions || {};
+                        const visibility = {};
+                        const visibleItems = [];
+                        const hiddenItems = [];
+
+                        for (const itemNum of items) {
+                            const rules = condMap[itemNum] || [];
+                            let isVisible = true;
+                            if (rules.length > 0) {
+                                const grouped = {};
+                                for (const rule of rules) {
+                                    const gIdx = rule.group_index ?? 0;
+                                    if (!grouped[gIdx]) grouped[gIdx] = [];
+                                    grouped[gIdx].push(rule);
+                                }
+                                isVisible = false;
+                                for (const groupRules of Object.values(grouped)) {
+                                    let groupSatisfied = true;
+                                    for (const rule of groupRules) {
+                                        const pNum = Number(rule.parent_item_number);
+                                        if (!visibility[pNum]) {
+                                            groupSatisfied = false;
+                                            break;
+                                        }
+                                        const rawAns = this.answers[`${meta.code}|${pNum}`];
+                                        if (!this.matchesConditionRule(rawAns, rule.operator || 'in', rule.trigger_values || [], meta, pNum)) {
+                                            groupSatisfied = false;
+                                            break;
+                                        }
+                                    }
+                                    if (groupSatisfied) {
+                                        isVisible = true;
+                                        break;
+                                    }
+                                }
+                            }
+                            visibility[itemNum] = isVisible;
+                            if (isVisible) {
+                                visibleItems.push(itemNum);
+                            } else {
+                                hiddenItems.push(itemNum);
+                            }
+                        }
+
+                        return { visibility, visibleItems, hiddenItems };
+                    },
+
+                    visibleItemsForStep(stepNum) {
+                        return this.evaluateCategoryVisibility(stepNum).visibleItems;
+                    },
+
+                    visibleCountForStep(stepNum) {
+                        return this.visibleItemsForStep(stepNum).length;
+                    },
+
+                    isItemVisible(stepNum, itemNum) {
+                        return Boolean(this.evaluateCategoryVisibility(stepNum).visibility[Number(itemNum)]);
+                    },
+
+                    isItemVisibleOnCurrentPage(stepNum, itemNum) {
+                        const visible = this.visibleItemsForStep(stepNum);
+                        const pos = visible.indexOf(Number(itemNum));
+                        if (pos === -1) return false;
+                        return this.qIndex <= pos && pos < (this.qIndex + this.pageSize);
+                    },
+
+                    clearItemState(category, itemNum) {
+                        const key = `${category}|${itemNum}`;
+                        delete this.answers[key];
+                        delete this.choices[key];
+                        delete this.multiSelections[key];
+                        delete this.otherTexts[key];
+                        delete this.invalidKeys[key];
+                        delete this.questionShownAt[key];
+                        this.clearedItems[key] = true;
+
+                        const timingInput = document.getElementById(`timing_${category}_${itemNum}`);
+                        if (timingInput) timingInput.value = '';
+
+                        const otherInput = document.getElementById(`other_spec_${category}_${itemNum}`);
+                        if (otherInput) otherInput.value = '';
+
+                        const form = document.getElementById('inventoryForm');
+                        if (form) {
+                            const fieldName = `responses[${category}][${itemNum}]`;
+                            form.querySelectorAll(`[name="${CSS.escape(fieldName)}"]`).forEach(el => {
+                                if (el.type === 'radio' || el.type === 'checkbox') {
+                                    el.checked = false;
+                                } else {
+                                    el.value = '';
+                                }
+                            });
+                            const multiFieldName = `responses[${category}][${itemNum}][]`;
+                            form.querySelectorAll(`[name="${CSS.escape(multiFieldName)}"]`).forEach(el => {
+                                el.checked = false;
+                            });
+                        }
+                    },
+
+                    reevaluateSection(stepNum) {
+                        const meta = this.sectionMeta[stepNum];
+                        if (!meta) return;
+                        const { visibleItems, hiddenItems } = this.evaluateCategoryVisibility(stepNum);
+                        for (const itemNum of hiddenItems) {
+                            this.clearItemState(meta.code, itemNum);
+                        }
+                        if (visibleItems.length === 0) {
+                            this.qIndex = 0;
+                        } else if (this.qIndex >= visibleItems.length) {
+                            this.qIndex = Math.max(0, Math.floor((visibleItems.length - 1) / this.pageSize) * this.pageSize);
+                        }
+                    },
+
                     markPageQuestionsShown() {
                         if (this.step <= 0 || !this.sectionMeta[this.step]) return;
                         const meta = this.sectionMeta[this.step];
+                        const visible = this.visibleItemsForStep(this.step);
                         const now = Date.now();
                         this.lastPageInteractionAt = now;
-                        const end = Math.min(meta.count, this.qIndex + this.pageSize);
+                        const end = Math.min(visible.length, this.qIndex + this.pageSize);
                         for (let idx = this.qIndex; idx < end; idx++) {
-                            const itemNum = meta.items[idx];
+                            const itemNum = visible[idx];
                             if (itemNum) {
                                 this.questionShownAt[`${meta.code}|${itemNum}`] = now;
                             }
@@ -1140,10 +1447,10 @@
 
                     isCurrentPageAnswered() {
                         if (this.step <= 0 || !this.sectionMeta[this.step]) return false;
-                        const meta = this.sectionMeta[this.step];
-                        const end = Math.min(meta.count, this.qIndex + this.pageSize);
+                        const visible = this.visibleItemsForStep(this.step);
+                        const end = Math.min(visible.length, this.qIndex + this.pageSize);
                         for (let idx = this.qIndex; idx < end; idx++) {
-                            if (!this.isQuestionAnswered(this.step, idx)) {
+                            if (!this.isQuestionAnsweredByItem(this.step, visible[idx])) {
                                 return false;
                             }
                         }
@@ -1155,6 +1462,14 @@
                         if (!meta) return false;
                         const itemNum = meta.items[questionIdx];
                         if (!itemNum) return false;
+                        return this.isQuestionAnsweredByItem(stepNum, itemNum);
+                    },
+
+                    isQuestionAnsweredByItem(stepNum, itemNum) {
+                        const meta = this.sectionMeta[stepNum];
+                        if (!meta) return false;
+                        if (!this.isItemVisible(stepNum, itemNum)) return true;
+                        if (meta.requiredMap && meta.requiredMap[itemNum] === false) return true;
                         const cached = this.answers[`${meta.code}|${itemNum}`];
                         if (cached !== undefined && String(cached).trim() !== '') {
                             return true;
@@ -1177,14 +1492,13 @@
                     validateCurrentPageOrFlag() {
                         const meta = this.sectionMeta[this.step];
                         if (!meta) return true;
-                        const end = Math.min(meta.count, this.qIndex + this.pageSize);
-                        let firstMissingIdx = null;
+                        const visible = this.visibleItemsForStep(this.step);
+                        const end = Math.min(visible.length, this.qIndex + this.pageSize);
                         let firstMissingItemNum = null;
                         for (let idx = this.qIndex; idx < end; idx++) {
-                            const itemNum = meta.items[idx];
-                            if (!this.isQuestionAnswered(this.step, idx)) {
-                                if (firstMissingIdx === null) {
-                                    firstMissingIdx = idx;
+                            const itemNum = visible[idx];
+                            if (!this.isQuestionAnsweredByItem(this.step, itemNum)) {
+                                if (firstMissingItemNum === null) {
                                     firstMissingItemNum = itemNum;
                                 }
                                 this.invalidKeys[`${meta.code}|${itemNum}`] = true;
@@ -1192,7 +1506,7 @@
                                 delete this.invalidKeys[`${meta.code}|${itemNum}`];
                             }
                         }
-                        if (firstMissingIdx !== null) {
+                        if (firstMissingItemNum !== null) {
                             this.errorMessage = 'question';
                             this.$nextTick(() => {
                                 if (this.isOtherChoiceSelected(meta.code, firstMissingItemNum)) {
@@ -1200,7 +1514,7 @@
                                     return;
                                 }
                                 const sectionEl = document.querySelector(`div[data-category="${meta.code}"]`);
-                                sectionEl?.querySelector(`fieldset[data-q-index="${firstMissingIdx}"]`)?.focus();
+                                sectionEl?.querySelector(`fieldset[data-item-number="${firstMissingItemNum}"]`)?.focus();
                             });
                             return false;
                         }
@@ -1225,7 +1539,8 @@
                         }
 
                         this.errorMessage = '';
-                        if ((this.qIndex + this.pageSize) < meta.count) {
+                        const visibleCount = this.visibleCountForStep(this.step);
+                        if ((this.qIndex + this.pageSize) < visibleCount) {
                             this.qIndex += this.pageSize;
                         } else if (this.step < this.totalSteps) {
                             this.nextStep(meta.code);
@@ -1254,7 +1569,7 @@
                         if (this.step > 0) {
                             const prev = this.step - 1;
                             if (prev > 0 && this.sectionMeta[prev]) {
-                                const prevCount = this.sectionMeta[prev].count || 1;
+                                const prevCount = Math.max(1, this.visibleCountForStep(prev));
                                 this.sectionQuestionCursor[prev] = Math.max(0, Math.floor((prevCount - 1) / this.pageSize) * this.pageSize);
                             } else if (prev === 0 && !this.isDesktopConsent) {
                                 this.consentSubStep = 'sign';
@@ -1290,14 +1605,16 @@
                         if (event.key === 'ArrowRight' || event.key === 'Enter') {
                             event.preventDefault();
                             const meta = this.sectionMeta[this.step];
-                            if (this.step === this.totalSteps && meta && (this.qIndex + this.pageSize) >= meta.count) {
+                            const visible = meta ? this.visibleItemsForStep(this.step) : [];
+                            if (this.step === this.totalSteps && meta && (this.qIndex + this.pageSize) >= visible.length) {
                                 if (!this.validateCurrentPageOrFlag()) {
                                     return;
                                 }
-                                for (let idx = 0; idx < meta.count; idx++) {
-                                    if (!this.isQuestionAnswered(this.step, idx)) {
+                                for (let idx = 0; idx < visible.length; idx++) {
+                                    const itemNum = visible[idx];
+                                    if (!this.isQuestionAnsweredByItem(this.step, itemNum)) {
                                         this.qIndex = Math.floor(idx / this.pageSize) * this.pageSize;
-                                        this.invalidKeys[`${meta.code}|${meta.items[idx]}`] = true;
+                                        this.invalidKeys[`${meta.code}|${itemNum}`] = true;
                                         this.errorMessage = 'question';
                                         return;
                                     }
@@ -1305,7 +1622,8 @@
                                 const form = document.getElementById('inventoryForm');
                                 if (form) {
                                     this.submitForm();
-                                    form.requestSubmit ? form.requestSubmit() : form.submit();
+                                    this.isSubmitting = true;
+                                    HTMLFormElement.prototype.submit.call(form);
                                 }
                                 return;
                             }
@@ -1316,18 +1634,20 @@
                         if (this.step >= 1 && /^[0-9]$/.test(event.key)) {
                             const meta = this.sectionMeta[this.step];
                             if (!meta) return;
+                            const visible = this.visibleItemsForStep(this.step);
                             const sectionEl = document.querySelector(`div[data-category="${meta.code}"]`);
-                            let fieldset = target?.closest?.('fieldset[data-q-index]');
+                            let fieldset = target?.closest?.('fieldset[data-item-number]');
                             if (!fieldset || !sectionEl?.contains(fieldset)) {
-                                const end = Math.min(meta.count, this.qIndex + this.pageSize);
+                                const end = Math.min(visible.length, this.qIndex + this.pageSize);
                                 for (let idx = this.qIndex; idx < end; idx++) {
-                                    if (!this.isQuestionAnswered(this.step, idx)) {
-                                        fieldset = sectionEl?.querySelector(`fieldset[data-q-index="${idx}"]`);
+                                    const itemNum = visible[idx];
+                                    if (!this.isQuestionAnsweredByItem(this.step, itemNum)) {
+                                        fieldset = sectionEl?.querySelector(`fieldset[data-item-number="${itemNum}"]`);
                                         break;
                                     }
                                 }
-                                if (!fieldset) {
-                                    fieldset = sectionEl?.querySelector(`fieldset[data-q-index="${this.qIndex}"]`);
+                                if (!fieldset && visible[this.qIndex] !== undefined) {
+                                    fieldset = sectionEl?.querySelector(`fieldset[data-item-number="${visible[this.qIndex]}"]`);
                                 }
                             }
                             if (!fieldset) return;
@@ -1452,10 +1772,12 @@
                             }
                             const meta = this.sectionMeta[this.step];
                             if (meta) {
-                                for (let idx = 0; idx < meta.count; idx++) {
-                                    if (!this.isQuestionAnswered(this.step, idx)) {
+                                const visible = this.visibleItemsForStep(this.step);
+                                for (let idx = 0; idx < visible.length; idx++) {
+                                    const itemNum = visible[idx];
+                                    if (!this.isQuestionAnsweredByItem(this.step, itemNum)) {
                                         this.qIndex = Math.floor(idx / this.pageSize) * this.pageSize;
-                                        this.invalidKeys[`${meta.code}|${meta.items[idx]}`] = true;
+                                        this.invalidKeys[`${meta.code}|${itemNum}`] = true;
                                         this.errorMessage = 'question';
                                         this.isSubmitting = false;
                                         return;
@@ -1530,12 +1852,14 @@
                         for (let s = 1; s <= this.totalSteps; s++) {
                             const meta = this.sectionMeta[s];
                             if (!meta) continue;
-                            for (let idx = 0; idx < meta.count; idx++) {
-                                if (!this.isQuestionAnswered(s, idx)) {
+                            const visible = this.visibleItemsForStep(s);
+                            for (let idx = 0; idx < visible.length; idx++) {
+                                const itemNum = visible[idx];
+                                if (!this.isQuestionAnsweredByItem(s, itemNum)) {
                                     event.preventDefault();
                                     this.step = s;
                                     this.qIndex = Math.floor(idx / this.pageSize) * this.pageSize;
-                                    this.invalidKeys[`${meta.code}|${meta.items[idx]}`] = true;
+                                    this.invalidKeys[`${meta.code}|${itemNum}`] = true;
                                     this.errorMessage = 'question';
                                     return;
                                 }
