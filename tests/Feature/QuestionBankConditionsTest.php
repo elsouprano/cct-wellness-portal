@@ -383,4 +383,188 @@ class QuestionBankConditionsTest extends TestCase
 
         $this->assertSame(0, QuestionItemCondition::count());
     }
+
+    public function test_create_validation_redirect_preserves_unconditional_state_and_disables_inactive_inputs(): void
+    {
+        $response = $this->actingAs($this->admin)
+            ->from(route('question-bank.create'))
+            ->followingRedirects()
+            ->post(route('question-bank.store'), [
+                'name' => '', // triggers validation error
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Yes\nNo",
+                'items' => [
+                    [
+                        'item_number' => 1,
+                        'prompt' => 'Ordinary Q1',
+                        'is_conditional' => '0',
+                        'condition_groups' => [['rules' => [['parent_item_number' => '']]]],
+                    ],
+                    [
+                        'item_number' => 2,
+                        'prompt' => 'Ordinary Q2',
+                        'is_conditional' => '0',
+                        'condition_groups' => [['rules' => [['parent_item_number' => '']]]],
+                    ],
+                ],
+            ]);
+
+        $response->assertOk();
+        $response->assertSee(':disabled="!item.isConditional"', false);
+        $response->assertSee('Number(item.is_conditional) === 1 || item.is_conditional === true', false);
+        $response->assertDontSee('|| normalizedGroups.length > 0', false);
+        $response->assertSee('"is_conditional":"0"', false);
+
+        // Correcting the validation error and saving creates unconditional items with 0 conditions
+        $this->actingAs($this->admin)
+            ->post(route('question-bank.store'), [
+                'name' => 'recovered_create_cat',
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Yes\nNo",
+                'items' => [
+                    ['item_number' => 1, 'prompt' => 'Ordinary Q1', 'is_conditional' => '0'],
+                    ['item_number' => 2, 'prompt' => 'Ordinary Q2', 'is_conditional' => '0'],
+                ],
+            ])
+            ->assertRedirect(route('question-bank.index'));
+
+        $this->assertSame(0, QuestionItemCondition::count());
+    }
+
+    public function test_edit_mixed_category_and_validation_redirect_preserve_unconditional_conditional_and_custom_options(): void
+    {
+        $category = QuestionCategory::create([
+            'academic_year_id' => $this->ay->id,
+            'year_level' => '1st',
+            'name' => 'mixed_coexist_cat',
+            'display_name' => 'Mixed Coexist Category',
+            'display_order' => 1,
+            'scale_type' => 'multiple_choice_unscored',
+            'default_options' => ['Yes', 'No'],
+        ]);
+
+        $q1 = QuestionItem::create(['question_category_id' => $category->id, 'item_number' => 1, 'prompt' => 'Ordinary Q1']);
+        $q2 = QuestionItem::create(['question_category_id' => $category->id, 'item_number' => 2, 'prompt' => 'Ordinary Q2']);
+        $q3 = QuestionItem::create(['question_category_id' => $category->id, 'item_number' => 3, 'prompt' => 'Conditional Q3']);
+        $q4 = QuestionItem::create([
+            'question_category_id' => $category->id,
+            'item_number' => 4,
+            'prompt' => 'Custom Options Q4',
+            'options' => ['Custom A', 'Custom B'],
+        ]);
+
+        QuestionItemCondition::create([
+            'question_category_id' => $category->id,
+            'dependent_item_id' => $q3->id,
+            'parent_item_id' => $q1->id,
+            'group_index' => 0,
+            'trigger_values' => ['Yes'],
+        ]);
+
+        // Initial Edit load preserves all states
+        $initialEdit = $this->actingAs($this->admin)->get(route('question-bank.edit', $category));
+        $initialEdit->assertOk();
+        $initialEdit->assertSee(':disabled="!item.isConditional || isLocked"', false);
+        $initialEdit->assertSee('"trigger_values":["Yes"]', false);
+        $initialEdit->assertSee('"options":["Custom A","Custom B"]', false);
+
+        // Trigger validation failure (Q4 invalid 1-line custom option) while Q1/Q2 submit empty placeholder condition_groups
+        $failedEdit = $this->actingAs($this->admin)
+            ->from(route('question-bank.edit', $category))
+            ->followingRedirects()
+            ->put(route('question-bank.update', $category), [
+                'name' => 'mixed_coexist_cat',
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Yes\nNo",
+                'items' => [
+                    [
+                        'id' => $q1->id,
+                        'item_number' => 1,
+                        'prompt' => 'Ordinary Q1',
+                        'options' => '',
+                        'is_conditional' => '0',
+                        'condition_groups' => [['rules' => [['parent_item_number' => '']]]],
+                    ],
+                    [
+                        'id' => $q2->id,
+                        'item_number' => 2,
+                        'prompt' => 'Ordinary Q2',
+                        'options' => '',
+                        'is_conditional' => '0',
+                        'condition_groups' => [['rules' => [['parent_item_number' => '']]]],
+                    ],
+                    [
+                        'id' => $q3->id,
+                        'item_number' => 3,
+                        'prompt' => 'Conditional Q3',
+                        'options' => '',
+                        'is_conditional' => '1',
+                        'condition_groups' => [['rules' => [['parent_item_number' => 1, 'trigger_values' => ['Yes']]]]],
+                    ],
+                    [
+                        'id' => $q4->id,
+                        'item_number' => 4,
+                        'prompt' => 'Custom Options Q4',
+                        'options' => 'Only One Option', // triggers validation failure
+                        'is_conditional' => '0',
+                        'condition_groups' => [['rules' => [['parent_item_number' => '']]]],
+                    ],
+                ],
+            ]);
+
+        $failedEdit->assertOk();
+        $failedEdit->assertSee('Number(item.is_conditional) === 1 || item.is_conditional === true', false);
+        $failedEdit->assertDontSee('|| normalizedGroups.length > 0', false);
+        $failedEdit->assertSee('"is_conditional":"0"', false);
+        $failedEdit->assertSee('"is_conditional":"1"', false);
+
+        // Fix Q4 custom options and add Q5 conditional on Q1=No -> saves cleanly without changing Q1/Q2
+        $this->actingAs($this->admin)
+            ->put(route('question-bank.update', $category), [
+                'name' => 'mixed_coexist_cat',
+                'year_level' => '1st',
+                'year_levels' => ['1st'],
+                'display_order' => 1,
+                'scale_type' => 'multiple_choice_unscored',
+                'default_options' => "Yes\nNo",
+                'items' => [
+                    ['id' => $q1->id, 'item_number' => 1, 'prompt' => 'Ordinary Q1', 'options' => '', 'is_conditional' => '0'],
+                    ['id' => $q2->id, 'item_number' => 2, 'prompt' => 'Ordinary Q2', 'options' => '', 'is_conditional' => '0'],
+                    [
+                        'id' => $q3->id,
+                        'item_number' => 3,
+                        'prompt' => 'Conditional Q3',
+                        'options' => '',
+                        'is_conditional' => '1',
+                        'condition_groups' => [['rules' => [['parent_item_number' => 1, 'trigger_values' => ['Yes']]]]],
+                    ],
+                    ['id' => $q4->id, 'item_number' => 4, 'prompt' => 'Custom Options Q4', 'options' => "Custom A\nCustom B", 'is_conditional' => '0'],
+                    [
+                        'item_number' => 5,
+                        'prompt' => 'New Conditional Q5',
+                        'options' => '',
+                        'is_conditional' => '1',
+                        'condition_groups' => [['rules' => [['parent_item_number' => 1, 'trigger_values' => ['No']]]]],
+                    ],
+                ],
+            ])
+            ->assertRedirect(route('question-bank.index'));
+
+        $this->assertSame(0, $q1->conditions()->count());
+        $this->assertSame(0, $q2->conditions()->count());
+        $this->assertSame(1, $q3->conditions()->count());
+        $this->assertSame(0, $q4->conditions()->count());
+        $this->assertSame(['Custom A', 'Custom B'], $q4->fresh()->options);
+        $q5 = $category->questionItems()->where('item_number', 5)->firstOrFail();
+        $this->assertSame(1, $q5->conditions()->count());
+    }
 }

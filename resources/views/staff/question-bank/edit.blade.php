@@ -327,7 +327,7 @@
                                                                             <label class="block text-[11px] font-semibold text-foreground/60 uppercase mb-1">Show when question</label>
                                                                             <select x-model="rule.parent_item_number"
                                                                                     x-effect="$nextTick(() => { $el.value = String(rule.parent_item_number ?? ''); })"
-                                                                                    :disabled="isLocked"
+                                                                                    :disabled="!item.isConditional || isLocked"
                                                                                     @change="rule.trigger_values = []"
                                                                                     :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][parent_item_number]'"
                                                                                     class="block w-full rounded-lg border-border text-xs py-2 px-2.5 bg-white disabled:bg-gray-100 disabled:cursor-not-allowed">
@@ -353,7 +353,7 @@
                                                                                        :class="isLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer hover:bg-muted/30'">
                                                                                     <input type="checkbox"
                                                                                            :value="opt"
-                                                                                           :disabled="isLocked"
+                                                                                           :disabled="!item.isConditional || isLocked"
                                                                                            x-model="rule.trigger_values"
                                                                                            :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][trigger_values][]'"
                                                                                            class="rounded border-border text-primary focus:ring-primary disabled:cursor-not-allowed">
@@ -790,6 +790,7 @@
                     };
                 });
             } else {
+                const dbConditionalIds = new Set(@json($category->questionItems->filter(fn ($q) => $q->conditions->isNotEmpty())->pluck('id')->all()).map(Number));
                 // Ensure IDs exist for alpine key binding
                 oldItems = oldItems.map((item, index) => {
                     const rawGroups = Array.isArray(item.condition_groups) ? item.condition_groups : Object.values(item.condition_groups || {});
@@ -799,13 +800,17 @@
                             trigger_values: Array.isArray(r?.trigger_values) ? r.trigger_values.map(String) : []
                         }))
                     })).filter(g => g.rules.length > 0);
-                    const isCond = Boolean(Number(item.is_conditional) || item.is_conditional === true || normalizedGroups.length > 0);
+                    const hasNonEmptyRule = normalizedGroups.some(g => g.rules.some(r => r.parent_item_number !== '' || r.trigger_values.length > 0));
+                    const isCond = (item.is_conditional !== undefined && item.is_conditional !== null)
+                        ? (Number(item.is_conditional) === 1 || item.is_conditional === true)
+                        : hasNonEmptyRule;
+                    const itemId = item.id || Date.now() + index;
                     return {
                         ...item,
-                        id: item.id || Date.now() + index,
+                        id: itemId,
                         isConditional: isCond,
-                        hadSavedConditions: isCond,
-                        conditionGroups: normalizedGroups.length > 0 ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
+                        hadSavedConditions: dbConditionalIds.has(Number(itemId)),
+                        conditionGroups: (isCond && normalizedGroups.length > 0) ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
                     };
                 });
             }

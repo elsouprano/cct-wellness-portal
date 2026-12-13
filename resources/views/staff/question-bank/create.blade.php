@@ -291,6 +291,7 @@
                                                                             <label class="block text-[11px] font-semibold text-foreground/60 uppercase mb-1">Show when question</label>
                                                                             <select x-model="rule.parent_item_number"
                                                                                     x-effect="$nextTick(() => { $el.value = String(rule.parent_item_number ?? ''); })"
+                                                                                    :disabled="!item.isConditional"
                                                                                     @change="rule.trigger_values = []"
                                                                                     :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][parent_item_number]'"
                                                                                     class="block w-full rounded-lg border-border text-xs py-2 px-2.5 bg-white">
@@ -315,6 +316,7 @@
                                                                                 <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-muted/15 text-xs cursor-pointer hover:bg-muted/30">
                                                                                     <input type="checkbox"
                                                                                            :value="opt"
+                                                                                           :disabled="!item.isConditional"
                                                                                            x-model="rule.trigger_values"
                                                                                            :name="'items['+index+'][condition_groups]['+gIdx+'][rules]['+rIdx+'][trigger_values][]'"
                                                                                            class="rounded border-border text-primary focus:ring-primary">
@@ -457,7 +459,10 @@
                         trigger_values: Array.isArray(r?.trigger_values) ? r.trigger_values.map(String) : []
                     }))
                 })).filter(g => g.rules.length > 0);
-                const isCond = Boolean(Number(item.is_conditional) || item.is_conditional === true || normalizedGroups.length > 0);
+                const hasNonEmptyRule = normalizedGroups.some(g => g.rules.some(r => r.parent_item_number !== '' || r.trigger_values.length > 0));
+                const isCond = (item.is_conditional !== undefined && item.is_conditional !== null)
+                    ? (Number(item.is_conditional) === 1 || item.is_conditional === true)
+                    : hasNonEmptyRule;
 
                 return {
                     ...item,
@@ -465,7 +470,7 @@
                     response_type: item.response_type === 'text' ? 'text' : 'default',
                     useCustomOptions: (item.response_type !== 'text' && item.options && item.options.trim() !== '') ? true : false,
                     isConditional: isCond,
-                    conditionGroups: normalizedGroups.length > 0 ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
+                    conditionGroups: (isCond && normalizedGroups.length > 0) ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
                 };
             });
 
