@@ -14,9 +14,15 @@
             <div class="bg-white p-4 sm:p-5 rounded-2xl border border-border shadow-xs flex flex-col justify-between">
                 <div>
                     <div class="text-xs font-medium text-foreground/60 whitespace-nowrap">Registered students</div>
-                    <div class="mt-1 text-2xl font-bold text-foreground whitespace-nowrap">{{ number_format($registeredStudentsCount) }}</div>
+                    <div class="mt-1 text-2xl font-bold text-foreground whitespace-nowrap">
+                        {{ $isCurrentAcademicYear ? number_format($registeredStudentsCount) : '—' }}
+                    </div>
                 </div>
-                <div class="text-[11px] text-foreground/50 mt-2 truncate" title="Total active student accounts">Total active student accounts</div>
+                @if($isCurrentAcademicYear)
+                    <div class="text-[11px] text-foreground/50 mt-2 truncate" title="Total active student accounts">Total active student accounts</div>
+                @else
+                    <div class="text-[11px] text-foreground/50 mt-2 truncate" title="Historical enrollment denominator not recorded">Historical enrollment unavailable</div>
+                @endif
             </div>
 
             <!-- 2. Total submissions -->
@@ -26,12 +32,24 @@
                     <div class="mt-1 text-2xl font-bold text-foreground whitespace-nowrap">{{ number_format($totalSubmissions) }}</div>
                 </div>
                 <div class="mt-2">
-                    <div class="text-[11px] text-foreground/60 truncate" title="{{ number_format($submittedCount) }} of {{ number_format($registeredStudentsCount) }} registered &middot; {{ $registeredStudentsCount > 0 ? ($completionPercentage ?? 0) . '%' : '—' }}">
-                        {{ number_format($submittedCount) }} of {{ number_format($registeredStudentsCount) }} registered &middot; {{ $registeredStudentsCount > 0 ? ($completionPercentage ?? 0) . '%' : '—' }}
-                    </div>
-                    <div class="mt-1.5 w-full bg-muted rounded-full h-1.5 overflow-hidden">
-                        <div class="bg-primary h-1.5 rounded-full transition-all duration-300" style="width: {{ min(100, max(0, $completionPercentage ?? 0)) }}%;"></div>
-                    </div>
+                    @if($isCurrentAcademicYear)
+                        <div class="text-[11px] text-foreground/60 truncate" title="{{ number_format($submittedCount) }} of {{ number_format($registeredStudentsCount) }} registered &middot; {{ $completionPercentage !== null ? $completionPercentage . '%' : '—' }} &middot; {{ number_format($inProgressCount ?? 0) }} in progress">
+                            {{ number_format($submittedCount) }} of {{ number_format($registeredStudentsCount) }} registered &middot; {{ $completionPercentage !== null ? $completionPercentage . '%' : '—' }}
+                        </div>
+                        <div class="mt-1.5 w-full bg-muted rounded-full h-1.5 overflow-hidden">
+                            <div class="bg-primary h-1.5 rounded-full transition-all duration-300" style="width: {{ min(100, max(0, $completionPercentage ?? 0)) }}%;"></div>
+                        </div>
+                        <div class="text-[10px] text-foreground/50 mt-1 truncate">
+                            {{ number_format($inProgressCount ?? 0) }} in progress &middot; {{ number_format($notStartedCount ?? 0) }} not started
+                        </div>
+                    @else
+                        <div class="text-[11px] text-foreground/60 truncate" title="Completion percentage is unavailable for historical academic years because historical enrollment rosters are not recorded.">
+                            Completion % unavailable (historical A.Y.)
+                        </div>
+                        <div class="text-[10px] text-foreground/50 mt-1 truncate">
+                            {{ number_format($inProgressCount ?? 0) }} in-progress draft{{ ($inProgressCount ?? 0) === 1 ? '' : 's' }}
+                        </div>
+                    @endif
                 </div>
             </div>
 

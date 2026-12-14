@@ -61,41 +61,30 @@ class DashboardController extends Controller
             $assignedDepartments = \App\Models\Department::orderBy('name')->get();
         }
 
-        // 2. Assigned / Registered Students (active students under staff scope)
-        $registeredStudentsCount = $statsService->getRegisteredStudentsCount($user);
+        // 2. Canonical participation & completion metrics (unified with InventorySubmissionController & Analytics)
+        $completion = $statsService->getCompletionSummary($academicYear, $user);
+        $isCurrentAcademicYear = $completion['isCurrentAcademicYear'];
+        $registeredStudentsCount = $completion['registeredStudentsCount'];
         $assignedStudentsCount = $registeredStudentsCount;
+        $submittedCount = $completion['submittedCount'];
+        $inProgressCount = $completion['inProgressCount'];
+        $notStartedCount = $completion['notStartedCount'] ?? 0;
+        $pendingCount = $completion['pendingCount'] ?? 0;
+        $completionPercentage = $completion['completionPercentage'];
 
-        // 3. Submissions for academic year
-        $submittedCount = $statsService->getSubmittedStudentsCount($academicYear, $user);
+        // 3. Unified submission & flag stats from DashboardStatsService
+        $serviceStats = $statsService->getStats($academicYear, $user);
+        $flaggedResponsesCount = $serviceStats['totalFlagged'];
+        $unreviewedFlagsCount = $serviceStats['totalUnreviewedFlags'];
+
         $submissionsQuery = InventorySubmission::accessibleByStaff($user)
             ->whereNotNull('submitted_at');
         if ($academicYear) {
             $submissionsQuery->where('academic_year', $academicYear);
         }
-
-        // 4. Pending inventories
-        $pendingCount = max(0, $assignedStudentsCount - $submittedCount);
-
-        // 5. Flagged Submissions (response quality review)
-        $flaggedResponsesCount = (clone $submissionsQuery)
-            ->where(function ($q) {
-                $q->where('quality_classification', 'FOR REVIEW')
-                  ->orWhereHas('flags');
-            })
-            ->count();
-
-        // 6. Completion percentage
-        $completionPercentage = $assignedStudentsCount > 0 
-            ? round(($submittedCount / $assignedStudentsCount) * 100, 1) 
-            : null;
-
-        // 7. Needs Attention items (Unreviewed flags)
-        $unreviewedFlagsCount = \App\Models\InventoryFlag::whereHas('submission', function ($q) use ($user, $academicYear) {
-            $q->whereNotNull('submitted_at')->accessibleByStaff($user);
-            if ($academicYear) {
-                $q->where('academic_year', $academicYear);
-            }
-        })->where('is_reviewed', false)->count();
+        if ($isCurrentAcademicYear) {
+            $submissionsQuery->whereHas('user', fn ($q) => $q->where('is_active', true)->whereNull('deactivated_at'));
+        }
 
         // Active schedules
         $now = now();
@@ -147,10 +136,13 @@ class DashboardController extends Controller
 
         return view('dashboard', compact(
             'academicYear',
+            'isCurrentAcademicYear',
             'assignedDepartments',
             'assignedStudentsCount',
             'registeredStudentsCount',
             'submittedCount',
+            'inProgressCount',
+            'notStartedCount',
             'pendingCount',
             'flaggedResponsesCount',
             'completionPercentage',

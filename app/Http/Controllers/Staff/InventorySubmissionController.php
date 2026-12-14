@@ -22,10 +22,21 @@ class InventorySubmissionController extends Controller
         $totalUnreviewedFlags = $stats['totalUnreviewedFlags'];
         $distributionCounts = $stats['distributionCounts'];
 
-        // Response Quality Assessment summary metrics (single conditional aggregate query)
+        // Canonical participation & completion metrics (unified with DashboardController)
+        $completion = $statsService->getCompletionSummary($academicYear, $user);
+        $isCurrentAcademicYear = $completion['isCurrentAcademicYear'];
+        $registeredStudentsCount = $completion['registeredStudentsCount'];
+        $denominatorStudentsCount = $completion['denominatorStudentsCount'];
+        $submittedCount = $completion['submittedCount'];
+        $inProgressCount = $completion['inProgressCount'];
+        $notStartedCount = $completion['notStartedCount'];
+        $completionPercentage = $completion['completionPercentage'];
+
+        // Response Quality Assessment summary metrics (aligned with canonical KPI active-student eligibility)
         $summaryCounts = InventorySubmission::accessibleByStaff($user)
             ->whereNotNull('submitted_at')
             ->when($academicYear, fn ($q) => $q->where('academic_year', $academicYear))
+            ->when($isCurrentAcademicYear, fn ($q) => $q->whereHas('user', fn ($u) => $u->where('is_active', true)->whereNull('deactivated_at')))
             ->selectRaw("
                 COUNT(*) as total_assessed,
                 SUM(CASE WHEN quality_classification = 'ACCEPTABLE' THEN 1 ELSE 0 END) as total_acceptable,
@@ -45,13 +56,6 @@ class InventorySubmissionController extends Controller
             'Normal' => $distributionCounts[1] ?? 0,
         ];
         $dass21SeverePlus = ($dass21Stats['Severe'] ?? 0) + ($dass21Stats['Extremely Severe'] ?? 0);
-
-        // Registered and Submitted student statistics
-        $registeredStudentsCount = $statsService->getRegisteredStudentsCount($user);
-        $submittedCount = $statsService->getSubmittedStudentsCount($academicYear, $user);
-        $completionPercentage = $registeredStudentsCount > 0 
-            ? round(($submittedCount / $registeredStudentsCount) * 100, 1) 
-            : null;
 
         // Main List Query
         $query = InventorySubmission::select('inventory_submissions.*')
@@ -185,10 +189,11 @@ class InventorySubmissionController extends Controller
         $academicYears = \App\Models\AcademicYear::orderByDesc('label')->pluck('label');
 
         return view('staff.inventory.index', compact(
-            'submissions', 'academicYear', 'academicYears', 'totalSubmissions',
-            'totalFlagged', 'totalUnreviewedFlags', 'totalAssessed', 'totalAcceptable',
-            'totalFlaggedForReview', 'dass21Stats', 'registeredStudentsCount',
-            'submittedCount', 'completionPercentage', 'dass21SeverePlus'
+            'submissions', 'academicYear', 'academicYears', 'isCurrentAcademicYear',
+            'totalSubmissions', 'totalFlagged', 'totalUnreviewedFlags', 'totalAssessed',
+            'totalAcceptable', 'totalFlaggedForReview', 'dass21Stats', 'registeredStudentsCount',
+            'denominatorStudentsCount', 'submittedCount', 'inProgressCount', 'notStartedCount',
+            'completionPercentage', 'dass21SeverePlus'
         ));
     }
 

@@ -109,7 +109,7 @@
                     </div>
                     <div class="mt-4">
                         <h3 class="font-heading text-3xl font-bold text-warning">{{ number_format($pendingCount) }}</h3>
-                        <p class="text-xs text-muted-foreground mt-1">Students awaiting inventory submission</p>
+                        <p class="text-xs text-muted-foreground mt-1">{{ number_format($inProgressCount ?? 0) }} in progress &middot; {{ number_format($notStartedCount ?? 0) }} not started</p>
                     </div>
                 </a>
 
@@ -151,7 +151,7 @@
                 <div class="w-full bg-muted rounded-full h-3 overflow-hidden" role="progressbar" aria-valuenow="{{ min(100, $completionPercentage ?? 0) }}" aria-valuemin="0" aria-valuemax="100" aria-label="Assessment completion progress">
                     <div class="bg-primary h-3 rounded-full transition-all duration-300" style="width: {{ min(100, $completionPercentage ?? 0) }}%"></div>
                 </div>
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-4 mt-4 pt-4 border-t border-border text-center">
+                <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-4 mt-4 pt-4 border-t border-border text-center">
                     <a href="{{ route('staff.students.index') }}" class="group min-h-[44px] rounded-token-md p-2 hover:bg-muted/50 transition-colors cursor-pointer block">
                         <p class="text-xs text-muted-foreground uppercase font-semibold group-hover:text-primary transition-colors">Total Assigned</p>
                         <p class="font-bold text-foreground text-sm sm:text-base mt-0.5 group-hover:text-primary transition-colors">{{ number_format($assignedStudentsCount) }}</p>
@@ -160,9 +160,13 @@
                         <p class="text-xs text-success-foreground uppercase font-semibold">Submitted</p>
                         <p class="font-bold text-success text-sm sm:text-base mt-0.5">{{ number_format($submittedCount) }}</p>
                     </a>
+                    <a href="{{ route('staff.students.index', ['submission_status' => 'pending']) }}" class="group min-h-[44px] rounded-token-md p-2 hover:bg-primary-subtle/50 transition-colors cursor-pointer block">
+                        <p class="text-xs text-primary uppercase font-semibold">In Progress (Draft)</p>
+                        <p class="font-bold text-primary text-sm sm:text-base mt-0.5">{{ number_format($inProgressCount ?? 0) }}</p>
+                    </a>
                     <a href="{{ route('staff.students.index', ['submission_status' => 'pending']) }}" class="group min-h-[44px] rounded-token-md p-2 hover:bg-warning-subtle transition-colors cursor-pointer block">
-                        <p class="text-xs text-warning-foreground uppercase font-semibold">Not Yet Submitted</p>
-                        <p class="font-bold text-warning text-sm sm:text-base mt-0.5">{{ number_format($pendingCount) }}</p>
+                        <p class="text-xs text-warning-foreground uppercase font-semibold">Not Started</p>
+                        <p class="font-bold text-warning text-sm sm:text-base mt-0.5">{{ number_format($notStartedCount ?? 0) }}</p>
                     </a>
                 </div>
             </div>

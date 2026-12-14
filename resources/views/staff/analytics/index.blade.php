@@ -22,8 +22,8 @@
     </x-slot>
 
     <!-- Filters -->
-    <div class="bg-white rounded-2xl border border-border p-4 sm:p-6 shadow-sm mb-8">
-        <form method="GET" action="{{ route('analytics.index') }}" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-7 gap-4">
+    <div class="bg-white rounded-2xl border border-border p-4 sm:p-6 shadow-sm mb-6">
+        <form method="GET" action="{{ route('analytics.index') }}" class="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-8 gap-4">
             <!-- Academic Year -->
             <div class="col-span-1">
                 <label class="block text-xs font-semibold text-foreground/70 uppercase tracking-wider mb-1.5">Academic Year</label>
@@ -69,6 +69,17 @@
                 </select>
             </div>
 
+            <!-- Section -->
+            <div class="col-span-1">
+                <label class="block text-xs font-semibold text-foreground/70 uppercase tracking-wider mb-1.5">Section</label>
+                <select name="section" class="input-field py-2 text-sm w-full">
+                    <option value="">All Sections</option>
+                    @foreach($sections as $sec)
+                        <option value="{{ $sec }}" {{ $filters['section'] === $sec ? 'selected' : '' }}>{{ $sec }}</option>
+                    @endforeach
+                </select>
+            </div>
+
             <!-- Date From -->
             <div class="col-span-1">
                 <label class="block text-xs font-semibold text-foreground/70 uppercase tracking-wider mb-1.5">Date From</label>
@@ -85,6 +96,43 @@
             </div>
         </form>
     </div>
+
+    <!-- Academic-Year Participation Summary Bar -->
+    @if(!empty($filters['academic_year']))
+        @php
+            $hasChartSubFilters = !empty($filters['year_level'])
+                || !empty($filters['department_id'])
+                || !empty($filters['program_id'])
+                || !empty($filters['section'])
+                || !empty($filters['date_from'])
+                || !empty($filters['date_to']);
+        @endphp
+        <div class="bg-white rounded-2xl border border-border px-5 py-3.5 shadow-xs mb-8 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <div>
+                <div class="font-semibold text-foreground">
+                    A.Y. {{ $filters['academic_year'] }} Participation Summary (Full Academic Year &mdash; Authorized Scope)
+                </div>
+                @if($hasChartSubFilters)
+                    <div class="text-[11px] text-foreground/60 mt-0.5">
+                        Reflects all eligible students in your authorized scope for this academic year; charts below reflect active filters.
+                    </div>
+                @endif
+            </div>
+            <div class="flex flex-wrap items-center gap-3 text-foreground/75">
+                <span>Submitted: <strong class="text-success">{{ number_format($participationSummary['submittedCount']) }}</strong></span>
+                <span class="text-border">&bull;</span>
+                <span>In Progress (Draft): <strong class="text-primary">{{ number_format($participationSummary['inProgressCount']) }}</strong></span>
+                <span class="text-border">&bull;</span>
+                @if($participationSummary['isCurrentAcademicYear'])
+                    <span>Not Started: <strong class="text-warning">{{ number_format($participationSummary['notStartedCount'] ?? 0) }}</strong></span>
+                    <span class="text-border">&bull;</span>
+                    <span>Completion: <strong class="text-foreground">{{ $participationSummary['completionPercentage'] !== null ? $participationSummary['completionPercentage'] . '%' : '—' }}</strong></span>
+                @else
+                    <span class="text-foreground/60 italic">Historical completion % unavailable (historical enrollment not recorded)</span>
+                @endif
+            </div>
+        </div>
+    @endif
 
     <!-- Charts Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
@@ -106,7 +154,8 @@
 
         <!-- Chart 3: Learning Styles -->
         <div class="bg-white rounded-2xl border border-border p-6 shadow-sm">
-            <h3 class="text-lg font-bold text-foreground mb-4">Learning Style Distribution</h3>
+            <h3 class="text-lg font-bold text-foreground">Learning Style Distribution</h3>
+            <p class="text-xs text-foreground/60 mb-4">Count of students by dominant learning preference (ties shown as Multimodal)</p>
             <div class="relative h-72">
                 <canvas id="learningStyleChart"></canvas>
             </div>
@@ -120,11 +169,19 @@
             </div>
         </div>
         
-        <!-- Chart 5: Comparison by Program/Section -->
-        <div class="bg-white rounded-2xl border border-border p-6 shadow-sm lg:col-span-2">
-            <h3 class="text-lg font-bold text-foreground mb-4">Average DASS-21 Scores by Group</h3>
+        <!-- Chart 5A: Comparison by Program -->
+        <div class="bg-white rounded-2xl border border-border p-6 shadow-sm">
+            <h3 class="text-lg font-bold text-foreground mb-4">Average DASS-21 Scores by Program</h3>
             <div class="relative h-80">
-                <canvas id="comparisonChart"></canvas>
+                <canvas id="programComparisonChart"></canvas>
+            </div>
+        </div>
+
+        <!-- Chart 5B: Comparison by Section -->
+        <div class="bg-white rounded-2xl border border-border p-6 shadow-sm">
+            <h3 class="text-lg font-bold text-foreground mb-4">Average DASS-21 Scores by Section</h3>
+            <div class="relative h-80">
+                <canvas id="sectionComparisonChart"></canvas>
             </div>
         </div>
     </div>
@@ -205,14 +262,15 @@
                 }
             });
 
-            // 3. Learning Style (Doughnut Chart)
+            // 3. Learning Style (Doughnut Chart — students by dominant preference)
             const lsRaw = @json($learningStyleData);
             new Chart(document.getElementById('learningStyleChart'), {
                 type: 'doughnut',
                 data: {
                     labels: lsRaw.map(d => d.subscale_name),
                     datasets: [{
-                        data: lsRaw.map(d => d.total_score),
+                        label: 'Students',
+                        data: lsRaw.map(d => d.student_count),
                         backgroundColor: [palette.primary, palette.secondary, palette.accent, palette.warning]
                     }]
                 },
@@ -256,36 +314,38 @@
                 }
             });
 
-            // 5. Comparison by Program/Section
-            const compRaw = @json($comparisonData);
-            const groups = [...new Set(compRaw.map(d => d.group_name))];
-            // subscales is already defined above from DASS-21
-            
-            const compDatasets = subscales.map((subscale, index) => {
+            // 5A & 5B. Separate Comparison Charts by Program and by Section
+            const renderComparisonChart = (canvasId, rawRows) => {
+                const groups = [...new Set(rawRows.map(d => d.group_name))];
+                const chartSubscales = [...new Set(rawRows.map(d => d.subscale_name))];
                 const colors = [palette.primary, palette.accent, palette.secondary];
-                return {
+
+                const datasets = chartSubscales.map((subscale, index) => ({
                     label: subscale,
                     backgroundColor: colors[index % colors.length],
                     data: groups.map(g => {
-                        const match = compRaw.find(d => d.group_name === g && d.subscale_name === subscale);
+                        const match = rawRows.find(d => d.group_name === g && d.subscale_name === subscale);
                         return match ? parseFloat(match.avg_score).toFixed(1) : 0;
                     })
-                };
-            });
+                }));
 
-            new Chart(document.getElementById('comparisonChart'), {
-                type: 'bar',
-                data: {
-                    labels: groups.length > 0 ? groups : ['No Data'],
-                    datasets: compRaw.length > 0 ? compDatasets : []
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    scales: { y: { beginAtZero: true } },
-                    plugins: { legend: { position: 'bottom' } }
-                }
-            });
+                new Chart(document.getElementById(canvasId), {
+                    type: 'bar',
+                    data: {
+                        labels: groups.length > 0 ? groups : ['No Data'],
+                        datasets: rawRows.length > 0 ? datasets : []
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: { y: { beginAtZero: true } },
+                        plugins: { legend: { position: 'bottom' } }
+                    }
+                });
+            };
+
+            renderComparisonChart('programComparisonChart', @json($programComparisonData));
+            renderComparisonChart('sectionComparisonChart', @json($sectionComparisonData));
         });
     </script>
 </x-staff-layout>
