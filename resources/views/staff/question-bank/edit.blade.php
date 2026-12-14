@@ -133,7 +133,10 @@
 
                         <div class="flex space-x-3 sm:space-x-4 mb-6 border-b border-border overflow-x-auto overflow-y-hidden">
                             <button type="button" @click="activeTab = 'items'" :class="activeTab === 'items' ? 'border-primary text-primary' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border'" class="min-h-[44px] py-2.5 px-3 sm:px-4 border-b-2 font-medium text-sm transition-colors whitespace-nowrap">
-                                Questions
+                                Questions (<span x-text="items.length"></span>)
+                            </button>
+                            <button type="button" @click="activeTab = 'parts'" :class="activeTab === 'parts' ? 'border-primary text-primary' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border'" class="min-h-[44px] py-2.5 px-3 sm:px-4 border-b-2 font-medium text-sm transition-colors whitespace-nowrap">
+                                Parts / Sections (<span x-text="parts.length"></span>)
                             </button>
                             <button type="button" @click="activeTab = 'subcats'" :class="activeTab === 'subcats' ? 'border-primary text-primary' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border'" class="min-h-[44px] py-2.5 px-3 sm:px-4 border-b-2 font-medium text-sm transition-colors whitespace-nowrap">
                                 Sub-Categories
@@ -143,6 +146,9 @@
                             </button>
                             <button type="button" @click="activeTab = 'ranges'" :class="activeTab === 'ranges' ? 'border-primary text-primary' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border'" class="min-h-[44px] py-2.5 px-3 sm:px-4 border-b-2 font-medium text-sm transition-colors whitespace-nowrap">
                                 Interpretation Ranges
+                            </button>
+                            <button type="button" @click="activeTab = 'preview'" :class="activeTab === 'preview' ? 'border-primary text-primary' : 'border-transparent text-foreground/60 hover:text-foreground hover:border-border'" class="min-h-[44px] py-2.5 px-3 sm:px-4 border-b-2 font-medium text-sm transition-colors whitespace-nowrap">
+                                Student Preview
                             </button>
                         </div>
 
@@ -219,28 +225,118 @@
 
                                         </div>
 
-                                        <!-- Answer Format Selector -->
-                                        <div class="mt-4 pt-3 border-t border-border/60 flex flex-wrap items-center gap-3">
-                                            <label :for="'items_' + index + '_response_type'" class="text-xs font-semibold text-foreground/60 uppercase tracking-wider">Answer Type</label>
-                                            <select :id="'items_' + index + '_response_type'"
-                                                    x-model="item.response_type"
-                                                    :disabled="isLocked"
-                                                    @change="if (item.response_type === 'text' && !isLocked) { item.useCustomOptions = false; item.options = ''; }"
-                                                    :name="'items['+index+'][response_type]'"
-                                                    class="rounded-lg border-border text-xs py-1.5 px-2.5 bg-white disabled:bg-gray-100 disabled:cursor-not-allowed">
-                                                <option value="default">Category Default (Options / Scale)</option>
-                                                <option value="text">Textbox / Short Answer</option>
-                                            </select>
-                                            <template x-if="isLocked">
-                                                <input type="hidden" :name="'items['+index+'][response_type]'" :value="item.response_type">
-                                            </template>
-                                            <span x-show="item.response_type === 'text'" x-cloak class="text-xs text-foreground/50">
-                                                Students will see a free-text input box for this question.
-                                            </span>
+                                        <!-- Answer Format & Part Selector -->
+                                        <div class="mt-4 pt-3 border-t border-border/60 grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
+                                            <div class="flex flex-wrap items-center gap-2.5">
+                                                <label :for="'items_' + index + '_response_type'" class="text-xs font-semibold text-foreground/60 uppercase tracking-wider">Answer Type</label>
+                                                <select :id="'items_' + index + '_response_type'"
+                                                        x-model="item.response_type"
+                                                        :disabled="isLocked"
+                                                        @change="onResponseTypeChange(item)"
+                                                        :name="'items['+index+'][response_type]'"
+                                                        class="rounded-lg border-border text-xs py-1.5 px-2.5 bg-white disabled:bg-gray-100 disabled:cursor-not-allowed">
+                                                    <option value="default">Category Default (Options / Scale)</option>
+                                                    <option value="multiple_choice">Multiple Choice (Single Answer)</option>
+                                                    <option value="multiple_select">Multiple Select (Checkboxes)</option>
+                                                    <option value="likert_scale">Likert Scale (Single Statement)</option>
+                                                    <option value="likert_matrix">Likert Matrix (Multiple Statements)</option>
+                                                    <option value="text">Textbox / Short Answer</option>
+                                                </select>
+                                                <template x-if="isLocked">
+                                                    <input type="hidden" :name="'items['+index+'][response_type]'" :value="item.response_type">
+                                                </template>
+                                            </div>
+
+                                            <div class="flex flex-wrap items-center gap-2.5">
+                                                <label :for="'items_' + index + '_part'" class="text-xs font-semibold text-foreground/60 uppercase tracking-wider">Part / Section</label>
+                                                <select :id="'items_' + index + '_part'"
+                                                        x-model="item.question_part_id"
+                                                        x-effect="$nextTick(() => { $el.value = String(item.question_part_id ?? ''); })"
+                                                        :disabled="isLocked"
+                                                        :name="'items['+index+'][question_part_id]'"
+                                                        class="rounded-lg border-border text-xs py-1.5 px-2.5 bg-white flex-1 min-w-[160px] disabled:bg-gray-100 disabled:cursor-not-allowed">
+                                                    <option value="">None (No Part Header)</option>
+                                                    <template x-for="part in parts" :key="part.id || part.temp_id">
+                                                        <option :value="String(part.id || part.temp_id)" :selected="String(part.id || part.temp_id) === String(item.question_part_id)" x-text="part.title || '(Untitled Part)'"></option>
+                                                    </template>
+                                                </select>
+                                                <template x-if="isLocked">
+                                                    <input type="hidden" :name="'items['+index+'][question_part_id]'" :value="item.question_part_id">
+                                                </template>
+                                            </div>
+                                        </div>
+                                        <p x-show="item.response_type === 'text'" x-cloak class="mt-2 text-xs text-foreground/50">
+                                            Students will see a free-text input box for this question. Excluded from numeric scoring.
+                                        </p>
+
+                                        <!-- Likert Scale / Matrix Configuration -->
+                                        <div x-show="item.response_type === 'likert_scale' || item.response_type === 'likert_matrix'" x-cloak class="mt-4 pt-3 border-t border-border/60 space-y-3 bg-muted/15 p-3.5 rounded-xl border border-border/70">
+                                            <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                                <div>
+                                                    <label class="block text-[11px] font-semibold uppercase text-foreground/60 mb-1">Scale Min</label>
+                                                    <input type="number"
+                                                           x-model.number="item.response_config.scale_min"
+                                                           :readonly="isLocked"
+                                                           :disabled="item.response_type !== 'likert_scale' && item.response_type !== 'likert_matrix'"
+                                                           :name="'items['+index+'][response_config][scale_min]'"
+                                                           class="block w-full rounded-lg border-border text-xs py-1.5 px-2.5 bg-white">
+                                                </div>
+                                                <div>
+                                                    <label class="block text-[11px] font-semibold uppercase text-foreground/60 mb-1">Scale Max</label>
+                                                    <input type="number"
+                                                           x-model.number="item.response_config.scale_max"
+                                                           :readonly="isLocked"
+                                                           :disabled="item.response_type !== 'likert_scale' && item.response_type !== 'likert_matrix'"
+                                                           :name="'items['+index+'][response_config][scale_max]'"
+                                                           class="block w-full rounded-lg border-border text-xs py-1.5 px-2.5 bg-white">
+                                                </div>
+                                            </div>
+
+                                            <div x-show="likertScalePoints(item.response_config).length > 0">
+                                                <span class="block text-[11px] font-semibold uppercase text-foreground/60 mb-1.5">Scale Labels (Optional)</span>
+                                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                                    <template x-for="pt in likertScalePoints(item.response_config)" :key="pt">
+                                                        <div class="flex items-center gap-2">
+                                                            <span class="w-7 h-7 rounded-md bg-primary/10 text-primary font-bold text-xs inline-flex items-center justify-center shrink-0" x-text="pt"></span>
+                                                            <input type="text"
+                                                                   x-model="item.response_config.scale_labels[String(pt)]"
+                                                                   :readonly="isLocked"
+                                                                   :disabled="item.response_type !== 'likert_scale' && item.response_type !== 'likert_matrix'"
+                                                                   :name="'items['+index+'][response_config][scale_labels]['+pt+']'"
+                                                                   :placeholder="'Label for ' + pt"
+                                                                   class="block w-full rounded-lg border-border text-xs py-1.5 px-2.5 bg-white">
+                                                        </div>
+                                                    </template>
+                                                </div>
+                                            </div>
+
+                                            <div x-show="item.response_type === 'likert_matrix'" class="pt-2 border-t border-border/60 space-y-2">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <span class="text-[11px] font-semibold uppercase text-foreground/60">Matrix Statements / Rows</span>
+                                                    <button type="button" x-show="!isLocked" @click="addMatrixRow(item)" class="text-xs font-semibold text-primary hover:underline">+ Add Statement</button>
+                                                </div>
+                                                <template x-for="(row, rIdx) in item.response_config.rows" :key="rIdx">
+                                                    <div class="flex items-center gap-2">
+                                                        <input type="hidden"
+                                                               :disabled="item.response_type !== 'likert_matrix'"
+                                                               :name="'items['+index+'][response_config][rows]['+rIdx+'][key]'"
+                                                               :value="row.key || ('r' + (rIdx + 1))">
+                                                        <span class="text-xs font-mono text-foreground/50 w-7 text-center" x-text="(rIdx + 1) + '.'"></span>
+                                                        <input type="text"
+                                                               x-model="row.label"
+                                                               :readonly="isLocked"
+                                                               :disabled="item.response_type !== 'likert_matrix'"
+                                                               :name="'items['+index+'][response_config][rows]['+rIdx+'][label]'"
+                                                               placeholder="Enter statement text..."
+                                                               class="block w-full rounded-lg border-border text-xs py-1.5 px-2.5 bg-white">
+                                                        <button type="button" x-show="!isLocked && item.response_config.rows.length > 1" @click="removeMatrixRow(item, rIdx)" class="text-xs text-destructive hover:underline px-1.5">Remove</button>
+                                                    </div>
+                                                </template>
+                                            </div>
                                         </div>
 
-                                        <!-- Per-Question Custom Options (Multiple Choice Only) -->
-                                        <div x-show="scaleType === 'multiple_choice_unscored' && item.response_type !== 'text'" x-cloak class="mt-4 pt-3 border-t border-border/60">
+                                        <!-- Per-Question Custom Options (Multiple Choice / Multiple Select) -->
+                                        <div x-show="item.response_type === 'multiple_choice' || item.response_type === 'multiple_select' || (scaleType === 'multiple_choice_unscored' && item.response_type === 'default')" x-cloak class="mt-4 pt-3 border-t border-border/60">
                                             <div class="flex flex-wrap items-center justify-between gap-2">
                                                 <label class="inline-flex items-center gap-2 text-xs font-medium text-foreground/80 select-none"
                                                        :class="isLocked ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'">
@@ -394,6 +490,121 @@
                                     <p class="text-sm font-medium">No questions in this category. Click "Add Question" to start.</p>
                                 </div>
                             </div>
+                        </div>
+
+                        <!-- Parts / Sections Tab -->
+                        <div x-show="activeTab === 'parts'" style="display: none;" class="pb-6">
+                            <div class="flex justify-between items-center mb-4">
+                                <h3 class="text-lg font-heading font-medium text-foreground">Questionnaire Parts / Sections</h3>
+                                <button type="button" @click="addPart()" class="btn-primary text-sm px-4 py-2" x-show="!isLocked">
+                                    + Add Part
+                                </button>
+                            </div>
+                            <p class="mb-4 text-sm text-foreground/60">
+                                Optional visual sections (e.g. "Part I: Personal Information", "Part II: Study Habits") shown with headers and instructions on the student form.
+                            </p>
+
+                            <template x-if="parts.length === 0">
+                                <div class="p-8 text-center bg-muted/20 border border-dashed border-border rounded-xl mb-6">
+                                    <p class="text-foreground/70 mb-2">No parts defined — questions will appear in a single continuous list.</p>
+                                    <button type="button" @click="addPart()" class="text-primary hover:text-primary-hover font-medium text-sm" x-show="!isLocked">Add your first Part</button>
+                                </div>
+                            </template>
+
+                            <div x-show="parts.length > 0" class="space-y-4 mb-6">
+                                <template x-for="(part, pIdx) in parts" :key="part.id || part.temp_id || pIdx">
+                                    <div class="p-4 bg-background border border-border rounded-xl shadow-sm space-y-3">
+                                        <input type="hidden" :name="'parts['+pIdx+'][id]'" :value="part.id || ''">
+                                        <input type="hidden" :name="'parts['+pIdx+'][temp_id]'" :value="part.temp_id || ''">
+                                        <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
+                                            <div class="sm:col-span-8">
+                                                <label class="block text-xs font-semibold uppercase text-foreground/60 mb-1 label-required">Part Title</label>
+                                                <input type="text" x-model="part.title" :name="'parts['+pIdx+'][title]'" :readonly="isLocked" placeholder="e.g. Part I: Social Engagement" class="block w-full rounded-xl border-border text-sm" required>
+                                            </div>
+                                            <div class="sm:col-span-2">
+                                                <label class="block text-xs font-semibold uppercase text-foreground/60 mb-1 label-required">Order</label>
+                                                <input type="number" x-model.number="part.display_order" :name="'parts['+pIdx+'][display_order]'" :readonly="isLocked" class="block w-full rounded-xl border-border text-sm" required>
+                                            </div>
+                                            <div class="sm:col-span-2 flex items-center gap-1.5 sm:mt-6" x-show="!isLocked">
+                                                <button type="button" @click="movePart(pIdx, -1)" :disabled="pIdx === 0" class="btn-secondary px-2 py-1.5 text-xs disabled:opacity-40" title="Move Up">&uarr;</button>
+                                                <button type="button" @click="movePart(pIdx, 1)" :disabled="pIdx === parts.length - 1" class="btn-secondary px-2 py-1.5 text-xs disabled:opacity-40" title="Move Down">&darr;</button>
+                                                <button type="button" @click="removePart(pIdx)" class="text-xs text-destructive hover:underline px-2 py-1.5">Remove</button>
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label class="block text-xs font-semibold uppercase text-foreground/60 mb-1">Instructions / Description (Optional)</label>
+                                            <textarea x-model="part.description" :name="'parts['+pIdx+'][description]'" :readonly="isLocked" rows="2" placeholder="Optional instructions displayed under this part header..." class="block w-full rounded-xl border-border text-sm"></textarea>
+                                        </div>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+
+                        <!-- Student Preview Tab -->
+                        <div x-show="activeTab === 'preview'" style="display: none;" class="pb-6 space-y-4">
+                            <div class="p-4 rounded-xl bg-primary/5 border border-primary/20">
+                                <h3 class="text-base font-heading font-semibold text-foreground">Live Student Form Preview</h3>
+                                <p class="text-xs text-foreground/60 mt-0.5">Read-only preview of how parts, question formats, scales, and matrices will appear to students.</p>
+                            </div>
+                            <template x-for="(item, pIndex) in items" :key="'prev_' + item.uid">
+                                <div class="space-y-3">
+                                    <template x-if="partHeaderForPreview(pIndex)">
+                                        <div class="p-3.5 rounded-xl bg-muted/40 border-l-4 border-primary">
+                                            <h4 class="text-sm font-bold text-foreground" x-text="partHeaderForPreview(pIndex).title"></h4>
+                                            <p x-show="partHeaderForPreview(pIndex).description" class="text-xs text-foreground/70 mt-0.5" x-text="partHeaderForPreview(pIndex).description"></p>
+                                        </div>
+                                    </template>
+                                    <div class="p-4 rounded-xl border border-border bg-white space-y-2.5">
+                                        <div class="flex items-start justify-between gap-2">
+                                            <p class="text-sm font-medium text-foreground">
+                                                <span class="font-bold text-primary mr-1" x-text="'Q' + item.item_number + '.'"></span>
+                                                <span x-text="item.prompt || '(Untitled question)'"></span>
+                                            </p>
+                                            <span x-show="item.isConditional" class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 text-[10px] font-bold uppercase shrink-0">Conditional</span>
+                                        </div>
+                                        <template x-if="item.response_type === 'text'">
+                                            <input type="text" disabled placeholder="Student types short answer here..." class="block w-full rounded-lg border-border bg-muted/20 text-xs">
+                                        </template>
+                                        <template x-if="item.response_type === 'likert_scale'">
+                                            <div class="flex flex-wrap gap-2">
+                                                <template x-for="pt in likertScalePoints(item.response_config)" :key="pt">
+                                                    <div class="px-3 py-1.5 rounded-lg border border-border bg-muted/15 text-xs text-center">
+                                                        <div class="font-bold text-primary" x-text="pt"></div>
+                                                        <div class="text-[10px] text-foreground/60" x-text="(item.response_config.scale_labels && item.response_config.scale_labels[String(pt)]) || ''"></div>
+                                                    </div>
+                                                </template>
+                                            </div>
+                                        </template>
+                                        <template x-if="item.response_type === 'likert_matrix'">
+                                            <div class="overflow-x-auto border border-border rounded-lg">
+                                                <table class="min-w-full text-xs">
+                                                    <thead class="bg-muted/30">
+                                                        <tr>
+                                                            <th class="text-left px-3 py-2 font-semibold">Statement</th>
+                                                            <template x-for="pt in likertScalePoints(item.response_config)" :key="pt">
+                                                                <th class="px-2 py-2 text-center font-semibold">
+                                                                    <div x-text="pt"></div>
+                                                                    <div class="text-[10px] font-normal text-foreground/60" x-text="(item.response_config.scale_labels && item.response_config.scale_labels[String(pt)]) || ''"></div>
+                                                                </th>
+                                                            </template>
+                                                        </tr>
+                                                    </thead>
+                                                    <tbody class="divide-y divide-border/60">
+                                                        <template x-for="(row, rIdx) in (item.response_config.rows || [])" :key="rIdx">
+                                                            <tr>
+                                                                <td class="px-3 py-2" x-text="row.label || '(Empty statement)'"></td>
+                                                                <template x-for="pt in likertScalePoints(item.response_config)" :key="pt">
+                                                                    <td class="px-2 py-2 text-center"><input type="radio" disabled></td>
+                                                                </template>
+                                                            </tr>
+                                                        </template>
+                                                    </tbody>
+                                                </table>
+                                            </div>
+                                        </template>
+                                    </div>
+                                </div>
+                            </template>
                         </div>
 
                         <!-- Sub-Categories Tab -->
@@ -754,6 +965,25 @@
     
     <script nonce="{{ $cspNonce }}">
         function questionCategoryForm() {
+            const validResponseTypes = ['default', 'multiple_choice', 'multiple_select', 'likert_scale', 'likert_matrix', 'text'];
+            const defaultResponseConfig = () => ({
+                scale_min: 1,
+                scale_max: 5,
+                scale_labels: {},
+                rows: [{ key: 'r1', label: '' }]
+            });
+            const normalizeResponseConfig = (cfg) => {
+                const base = defaultResponseConfig();
+                if (!cfg || typeof cfg !== 'object') return base;
+                const rows = Array.isArray(cfg.rows) ? cfg.rows : Object.values(cfg.rows || {});
+                return {
+                    scale_min: cfg.scale_min !== undefined && cfg.scale_min !== '' ? Number(cfg.scale_min) : 1,
+                    scale_max: cfg.scale_max !== undefined && cfg.scale_max !== '' ? Number(cfg.scale_max) : 5,
+                    scale_labels: (cfg.scale_labels && typeof cfg.scale_labels === 'object') ? { ...cfg.scale_labels } : {},
+                    rows: rows.length > 0 ? rows.map((r, i) => ({ key: r?.key || ('r' + (i + 1)), label: r?.label || '' })) : [{ key: 'r1', label: '' }]
+                };
+            };
+
             // Load old input if exists, otherwise load from DB model
             let oldItems = @json(old('items'));
             if (typeof oldItems === 'object' && oldItems !== null && !Array.isArray(oldItems)) {
@@ -776,13 +1006,16 @@
                     });
                     const conditionGroups = Object.keys(grouped).sort((a, b) => Number(a) - Number(b)).map(k => grouped[k]);
                     const hasConds = conditionGroups.length > 0;
+                    const respType = validResponseTypes.includes(item.response_type) ? item.response_type : 'default';
                     return {
                         id: item.id,
                         item_number: item.item_number,
                         prompt: item.prompt,
                         options: optionsString,
-                        response_type: item.response_type === 'text' ? 'text' : 'default',
-                        useCustomOptions: item.response_type !== 'text' && optionsString.trim() !== '',
+                        response_type: respType,
+                        response_config: normalizeResponseConfig(item.response_config),
+                        question_part_id: item.question_part_id ? String(item.question_part_id) : '',
+                        useCustomOptions: !['text', 'likert_scale', 'likert_matrix'].includes(respType) && optionsString.trim() !== '',
                         isConditional: hasConds,
                         hadSavedConditions: hasConds,
                         conditionGroups: hasConds ? conditionGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }],
@@ -805,9 +1038,13 @@
                         ? (Number(item.is_conditional) === 1 || item.is_conditional === true)
                         : hasNonEmptyRule;
                     const itemId = item.id || Date.now() + index;
+                    const respType = validResponseTypes.includes(item.response_type) ? item.response_type : 'default';
                     return {
                         ...item,
                         id: itemId,
+                        response_type: respType,
+                        response_config: normalizeResponseConfig(item.response_config),
+                        question_part_id: item.question_part_id !== undefined && item.question_part_id !== null ? String(item.question_part_id) : '',
                         isConditional: isCond,
                         hadSavedConditions: dbConditionalIds.has(Number(itemId)),
                         conditionGroups: (isCond && normalizedGroups.length > 0) ? normalizedGroups : [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
@@ -816,15 +1053,44 @@
             }
 
             // Ensure unique UIDs for alpine key binding
-            oldItems = oldItems.map((item, index) => ({
-                ...item,
-                uid: 'existing_' + (item.id || Date.now() + index),
-                response_type: item.response_type === 'text' ? 'text' : 'default',
-                useCustomOptions: item.useCustomOptions ?? ((item.response_type !== 'text' && item.options && item.options.trim() !== '') ? true : false),
-                isConditional: item.isConditional ?? false,
-                hadSavedConditions: item.hadSavedConditions ?? false,
-                conditionGroups: item.conditionGroups ?? [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
-            }));
+            oldItems = oldItems.map((item, index) => {
+                const respType = validResponseTypes.includes(item.response_type) ? item.response_type : 'default';
+                return {
+                    ...item,
+                    uid: 'existing_' + (item.id || Date.now() + index),
+                    response_type: respType,
+                    response_config: normalizeResponseConfig(item.response_config),
+                    question_part_id: item.question_part_id !== undefined && item.question_part_id !== null ? String(item.question_part_id) : '',
+                    useCustomOptions: item.useCustomOptions ?? ((!['text', 'likert_scale', 'likert_matrix'].includes(respType) && item.options && item.options.trim() !== '') ? true : false),
+                    isConditional: item.isConditional ?? false,
+                    hadSavedConditions: item.hadSavedConditions ?? false,
+                    conditionGroups: item.conditionGroups ?? [{ rules: [{ parent_item_number: '', trigger_values: [] }] }]
+                };
+            });
+
+            let oldParts = @json(old('parts'));
+            if (typeof oldParts === 'object' && oldParts !== null && !Array.isArray(oldParts)) {
+                oldParts = Object.values(oldParts);
+            }
+            if (!oldParts || oldParts.length === 0) {
+                let dbParts = @json($category->parts);
+                oldParts = dbParts.map(part => ({
+                    id: part.id,
+                    temp_id: String(part.id),
+                    title: part.title,
+                    description: part.description || '',
+                    display_order: part.display_order
+                }));
+            } else {
+                oldParts = oldParts.map((part, index) => ({
+                    ...part,
+                    id: part.id || null,
+                    temp_id: part.id ? String(part.id) : (part.temp_id || ('part_' + Date.now() + '_' + index)),
+                    title: part.title || '',
+                    description: part.description || '',
+                    display_order: part.display_order || (index + 1)
+                }));
+            }
 
             let oldSubcategories = @json(old('subcategories'));
             if (typeof oldSubcategories === 'object' && oldSubcategories !== null && !Array.isArray(oldSubcategories)) {
@@ -875,6 +1141,7 @@
                 defaultOptionsText: @json(old('default_options', is_array($category->default_options) ? implode("\n", $category->default_options) : '')),
                 scaleLabels: @json(old('scale_labels', $category->scale_labels ?? (object)[])),
                 items: oldItems,
+                parts: oldParts,
                 subcategories: oldSubcategories,
                 pairs: oldPairs,
                 isLocked: {{ $category->isDynamicallyLocked() ? 'true' : 'false' }},
@@ -904,6 +1171,8 @@
                             prompt: line,
                             options: '',
                             response_type: 'default',
+                            response_config: defaultResponseConfig(),
+                            question_part_id: '',
                             useCustomOptions: false,
                             isConditional: false,
                             hadSavedConditions: false,
@@ -933,6 +1202,8 @@
                         prompt: '',
                         options: '',
                         response_type: 'default',
+                        response_config: defaultResponseConfig(),
+                        question_part_id: '',
                         useCustomOptions: false,
                         isConditional: false,
                         hadSavedConditions: false,
@@ -940,15 +1211,100 @@
                         question_subcategory_id: subId || ''
                     });
                 },
+                onResponseTypeChange(item) {
+                    if (this.isLocked) return;
+                    if (['text', 'likert_scale', 'likert_matrix'].includes(item.response_type)) {
+                        item.useCustomOptions = false;
+                        item.options = '';
+                    } else if (['multiple_choice', 'multiple_select'].includes(item.response_type) && this.scaleType !== 'multiple_choice_unscored') {
+                        item.useCustomOptions = true;
+                    }
+                    if (!item.response_config) {
+                        item.response_config = defaultResponseConfig();
+                    }
+                },
+                likertScalePoints(cfg) {
+                    if (!cfg) return [];
+                    const min = parseInt(cfg.scale_min);
+                    const max = parseInt(cfg.scale_max);
+                    if (isNaN(min) || isNaN(max) || max <= min || (max - min) > 15) return [];
+                    const pts = [];
+                    for (let v = min; v <= max; v++) pts.push(v);
+                    return pts;
+                },
+                addMatrixRow(item) {
+                    if (this.isLocked) return;
+                    if (!item.response_config) item.response_config = defaultResponseConfig();
+                    if (!Array.isArray(item.response_config.rows)) item.response_config.rows = [];
+                    const nextIdx = item.response_config.rows.length + 1;
+                    item.response_config.rows.push({ key: 'r' + Date.now() + '_' + nextIdx, label: '' });
+                },
+                removeMatrixRow(item, rIdx) {
+                    if (this.isLocked) return;
+                    if (item.response_config?.rows?.length > 1) {
+                        item.response_config.rows.splice(rIdx, 1);
+                    }
+                },
+                addPart() {
+                    if (this.isLocked) return;
+                    const nextOrder = this.parts.length > 0
+                        ? Math.max(...this.parts.map(p => parseInt(p.display_order) || 0)) + 1
+                        : 1;
+                    this.parts.push({
+                        id: null,
+                        temp_id: 'part_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+                        title: '',
+                        description: '',
+                        display_order: nextOrder
+                    });
+                },
+                removePart(index) {
+                    if (this.isLocked) return;
+                    const removed = this.parts[index];
+                    const removedKey = String(removed?.id || removed?.temp_id || '');
+                    this.parts.splice(index, 1);
+                    if (removedKey) {
+                        this.items.forEach(item => {
+                            if (String(item.question_part_id || '') === removedKey) {
+                                item.question_part_id = '';
+                            }
+                        });
+                    }
+                },
+                movePart(index, delta) {
+                    if (this.isLocked) return;
+                    const target = index + delta;
+                    if (target < 0 || target >= this.parts.length) return;
+                    const tmp = this.parts[index];
+                    this.parts[index] = this.parts[target];
+                    this.parts[target] = tmp;
+                    this.parts.forEach((p, i) => { p.display_order = i + 1; });
+                },
+                partHeaderForPreview(itemIndex) {
+                    const item = this.items[itemIndex];
+                    if (!item || !item.question_part_id) return null;
+                    const prev = itemIndex > 0 ? this.items[itemIndex - 1] : null;
+                    if (prev && String(prev.question_part_id || '') === String(item.question_part_id)) return null;
+                    return this.parts.find(p => String(p.id || p.temp_id) === String(item.question_part_id)) || null;
+                },
                 availableParentItems(item) {
                     const currentNum = parseInt(item.item_number) || 0;
                     return this.items
-                        .filter(other => other.uid !== item.uid && other.response_type !== 'text' && (parseInt(other.item_number) || 0) < currentNum)
+                        .filter(other => other.uid !== item.uid && !['text', 'likert_matrix'].includes(other.response_type) && (parseInt(other.item_number) || 0) < currentNum)
                         .sort((a, b) => (parseInt(a.item_number) || 0) - (parseInt(b.item_number) || 0));
                 },
                 optionsForParent(parentItemNumber) {
                     const parentNum = parseInt(parentItemNumber);
                     if (isNaN(parentNum)) return [];
+                    const parent = this.items.find(i => parseInt(i.item_number) === parentNum);
+                    if (parent && parent.response_type === 'likert_scale') {
+                        return this.likertScalePoints(parent.response_config).map(String);
+                    }
+                    if (parent && ['multiple_choice', 'multiple_select'].includes(parent.response_type)) {
+                        const customLines = (parent.options || '').split('\n').map(l => l.trim()).filter(Boolean);
+                        if (customLines.length > 0) return customLines;
+                        return (this.defaultOptionsText || '').split('\n').map(l => l.trim()).filter(Boolean);
+                    }
                     if (this.scaleType === 'numeric_scale') {
                         const min = parseInt(this.scaleMin);
                         const max = parseInt(this.scaleMax);
@@ -957,7 +1313,6 @@
                         for (let n = min; n <= max; n++) opts.push(String(n));
                         return opts;
                     }
-                    const parent = this.items.find(i => parseInt(i.item_number) === parentNum);
                     const customLines = (parent && parent.options) ? parent.options.split('\n').map(l => l.trim()).filter(Boolean) : [];
                     if (customLines.length > 0) return customLines;
                     return (this.defaultOptionsText || '').split('\n').map(l => l.trim()).filter(Boolean);

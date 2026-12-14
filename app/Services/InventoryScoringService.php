@@ -71,11 +71,24 @@ class InventoryScoringService
 
         foreach ($groupedByCategory as $categoryName => $catResponses) {
             $cat = $categoryMap[$categoryName] ?? null;
-            $scorableResponses = $catResponses->reject(fn ($r) => $r->questionItem?->isTextResponse() === true);
+            $normalizedSlug = str_replace(['-', ' '], '_', strtolower(trim($categoryName)));
+
+            $scorableResponses = $catResponses->reject(function ($r) use ($normalizedSlug) {
+                $item = $r->questionItem ?? null;
+                if (! $item) {
+                    return false;
+                }
+                if ($item->isTextResponse() || $item->isLikertMatrix()) {
+                    return true;
+                }
+                if ($normalizedSlug !== 'learning_style' && in_array($item->response_type, ['multiple_choice', 'multiple_select'], true)) {
+                    return true;
+                }
+                return false;
+            });
             if ($scorableResponses->isEmpty()) {
                 continue;
             }
-            $normalizedSlug = str_replace(['-', ' '], '_', strtolower(trim($categoryName)));
 
             if (in_array($normalizedSlug, ['dass21', 'dass_21'], true)) {
                 $this->scoreDASS21($submission, $categoryName, $scorableResponses, $cat, $scoresToInsert, $now);
@@ -271,9 +284,7 @@ class InventoryScoringService
             $subcat = $subResponses->first()->questionItem?->subcategory;
             $tagName = $subcat ? $subcat->name : null;
             
-            $rawSum = $subResponses->sum(function ($r) {
-                return (int) $r->response_value;
-            });
+            $rawSum = $subResponses->sum(fn ($r) => $this->numericResponseScore($r));
 
             $interpretation = $this->getInterpretation($rawSum, $category, $tagName);
 
@@ -291,9 +302,7 @@ class InventoryScoringService
         }
 
         // Overall category total
-        $totalRaw = $responses->sum(function ($r) {
-            return (int) $r->response_value;
-        });
+        $totalRaw = $responses->sum(fn ($r) => $this->numericResponseScore($r));
         
         $interpretation = $this->getInterpretation($totalRaw, $category, null);
 
@@ -310,6 +319,11 @@ class InventoryScoringService
         ];
     }
 
+
+    private function numericResponseScore($response): int
+    {
+        return is_numeric($response->response_value) ? (int) $response->response_value : 0;
+    }
 
     private function scoreLearningStyle(InventorySubmission $submission, string $categoryName, $responses, $category, array &$scoresToInsert, $now)
     {

@@ -49,6 +49,11 @@ class QuestionCategory extends Model
         return $this->hasMany(QuestionSubcategory::class)->orderBy('display_order');
     }
 
+    public function parts()
+    {
+        return $this->hasMany(QuestionPart::class)->orderBy('display_order')->orderBy('id');
+    }
+
     public function correlatedPairs()
     {
         return $this->hasMany(CorrelatedQuestionPair::class);

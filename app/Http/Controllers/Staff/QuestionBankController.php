@@ -8,6 +8,7 @@ use App\Http\Requests\UpdateQuestionCategoryRequest;
 use Illuminate\Http\Request;
 use App\Models\QuestionCategory;
 use App\Models\QuestionItem;
+use App\Models\QuestionPart;
 use App\Models\QuestionSubcategory;
 use App\Models\CorrelatedQuestionPair;
 use App\Models\CategoryYearLevel;
@@ -179,26 +180,53 @@ class QuestionBankController extends Controller
                 }
             }
 
+            // Save parts/sections and build temp_id mapping
+            $partMap = [];
+            if (!empty($validated['parts'])) {
+                foreach ($validated['parts'] as $partData) {
+                    $part = QuestionPart::create([
+                        'question_category_id' => $category->id,
+                        'title' => trim((string) $partData['title']),
+                        'description' => isset($partData['description']) && trim((string) $partData['description']) !== ''
+                            ? trim((string) $partData['description'])
+                            : null,
+                        'display_order' => (int) $partData['display_order'],
+                    ]);
+                    if (!empty($partData['temp_id'])) {
+                        $partMap[$partData['temp_id']] = $part->id;
+                    }
+                }
+            }
+
             // Save items if provided
             if (!empty($validated['items'])) {
                 $itemsByNumber = [];
                 foreach ($validated['items'] as $itemData) {
-                    $responseType = (($itemData['response_type'] ?? null) === 'text') ? 'text' : null;
-                    $options = ($isMultipleChoice && $responseType !== 'text')
-                        ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
-                        : null;
+                    $normalized = $this->normalizeQuestionItemPayload($itemData, $isMultipleChoice);
 
                     $subcatId = $itemData['question_subcategory_id'] ?? null;
                     if ($subcatId && isset($subcatMap[$subcatId])) {
                         $subcatId = $subcatMap[$subcatId];
+                    } else {
+                        $subcatId = null;
+                    }
+
+                    $partId = $itemData['question_part_id'] ?? null;
+                    if ($partId && isset($partMap[$partId])) {
+                        $partId = $partMap[$partId];
+                    } else {
+                        $partId = null;
                     }
 
                     $createdItem = QuestionItem::create([
                         'question_category_id' => $category->id,
+                        'question_part_id' => $partId,
                         'item_number' => $itemData['item_number'],
                         'prompt' => $itemData['prompt'],
-                        'options' => $options,
-                        'response_type' => $responseType,
+                        'options' => $normalized['options'],
+                        'allow_multiple' => $normalized['allow_multiple'],
+                        'response_type' => $normalized['response_type'],
+                        'response_config' => $normalized['response_config'],
                         'question_subcategory_id' => $subcatId,
                     ]);
                     $itemsByNumber[(int) $createdItem->item_number] = $createdItem;
@@ -226,7 +254,7 @@ class QuestionBankController extends Controller
     public function edit(QuestionCategory $category)
     {
         $this->authorize('update', $category);
-        $category->load(['questionItems.conditions.parentItem', 'yearLevelAssignments', 'correlatedPairs.itemA', 'correlatedPairs.itemB', 'interpretationRanges', 'subcategories']);
+        $category->load(['questionItems.conditions.parentItem', 'questionItems.part', 'parts', 'yearLevelAssignments', 'correlatedPairs.itemA', 'correlatedPairs.itemB', 'interpretationRanges', 'subcategories']);
         return view('staff.question-bank.edit', compact('category'));
     }
 
@@ -353,16 +381,46 @@ class QuestionBankController extends Controller
             }
             $category->subcategories()->whereNotIn('id', $existingSubIds)->delete();
 
+            // Sync parts/sections (strictly scoped to $category)
+            $existingPartIds = [];
+            $partMap = [];
+            if (!empty($validated['parts'])) {
+                foreach ($validated['parts'] as $partData) {
+                    $partDescription = isset($partData['description']) && trim((string) $partData['description']) !== ''
+                        ? trim((string) $partData['description'])
+                        : null;
+
+                    if (!empty($partData['id'])) {
+                        $part = $category->parts()->find($partData['id']);
+                        if ($part) {
+                            $part->update([
+                                'title' => trim((string) $partData['title']),
+                                'description' => $partDescription,
+                                'display_order' => (int) $partData['display_order'],
+                            ]);
+                            $existingPartIds[] = $part->id;
+                        }
+                    } else {
+                        $part = QuestionPart::create([
+                            'question_category_id' => $category->id,
+                            'title' => trim((string) $partData['title']),
+                            'description' => $partDescription,
+                            'display_order' => (int) $partData['display_order'],
+                        ]);
+                        $existingPartIds[] = $part->id;
+                        if (!empty($partData['temp_id'])) {
+                            $partMap[$partData['temp_id']] = $part->id;
+                        }
+                    }
+                }
+            }
+            $category->parts()->whereNotIn('id', $existingPartIds)->delete();
+
             // Sync items (strictly scoped to $category)
             $existingIds = [];
             $itemsByNumber = [];
             if (!empty($validated['items'])) {
                 foreach ($validated['items'] as $itemData) {
-                    $responseType = (($itemData['response_type'] ?? null) === 'text') ? 'text' : null;
-                    $options = ($isMultipleChoice && $responseType !== 'text')
-                        ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
-                        : null;
-
                     $subcatId = $itemData['question_subcategory_id'] ?? null;
                     if ($subcatId !== null && $subcatId !== '') {
                         if (isset($subcatMap[$subcatId])) {
@@ -376,26 +434,47 @@ class QuestionBankController extends Controller
                         $subcatId = null;
                     }
 
+                    $partId = $itemData['question_part_id'] ?? null;
+                    if ($partId !== null && $partId !== '') {
+                        if (isset($partMap[$partId])) {
+                            $partId = $partMap[$partId];
+                        } elseif (in_array((int) $partId, $existingPartIds, true)) {
+                            $partId = (int) $partId;
+                        } else {
+                            $partId = null;
+                        }
+                    } else {
+                        $partId = null;
+                    }
+
                     if (!empty($itemData['id'])) {
                         $item = $category->questionItems()->find($itemData['id']);
                         if ($item) {
+                            $normalized = $this->normalizeQuestionItemPayload($itemData, $isMultipleChoice, (bool) $item->allow_multiple);
                             $item->update([
+                                'question_part_id' => $partId,
                                 'item_number' => $itemData['item_number'],
                                 'prompt' => $itemData['prompt'],
-                                'options' => $options,
-                                'response_type' => $responseType,
+                                'options' => $normalized['options'],
+                                'allow_multiple' => $normalized['allow_multiple'],
+                                'response_type' => $normalized['response_type'],
+                                'response_config' => $normalized['response_config'],
                                 'question_subcategory_id' => $subcatId,
                             ]);
                             $existingIds[] = $item->id;
                             $itemsByNumber[(int) $item->item_number] = $item;
                         }
                     } else {
+                        $normalized = $this->normalizeQuestionItemPayload($itemData, $isMultipleChoice);
                         $newItem = QuestionItem::create([
                             'question_category_id' => $category->id,
+                            'question_part_id' => $partId,
                             'item_number' => $itemData['item_number'],
                             'prompt' => $itemData['prompt'],
-                            'options' => $options,
-                            'response_type' => $responseType,
+                            'options' => $normalized['options'],
+                            'allow_multiple' => $normalized['allow_multiple'],
+                            'response_type' => $normalized['response_type'],
+                            'response_config' => $normalized['response_config'],
                             'question_subcategory_id' => $subcatId,
                         ]);
                         $existingIds[] = $newItem->id;
@@ -491,6 +570,7 @@ class QuestionBankController extends Controller
         DB::transaction(function () use ($category, $categoryId, $categoryLabel) {
             $category->conditions()->delete();
             $category->questionItems()->delete();
+            $category->parts()->delete();
             $category->yearLevelAssignments()->delete();
             $category->delete();
 
@@ -847,6 +927,89 @@ class QuestionBankController extends Controller
         }
 
         return null;
+    }
+
+    /**
+     * Normalize response_type, options, allow_multiple, and response_config for a QuestionItem payload.
+     *
+     * @param  array<string, mixed>  $itemData
+     * @return array{response_type: ?string, options: ?array<int, string>, allow_multiple: bool, response_config: ?array<string, mixed>}
+     */
+    private function normalizeQuestionItemPayload(array $itemData, bool $isMultipleChoiceCategory, bool $existingAllowMultiple = false): array
+    {
+        $rawType = $itemData['response_type'] ?? null;
+        $responseType = ($rawType === null || $rawType === '' || $rawType === 'default')
+            ? null
+            : (string) $rawType;
+
+        if (! in_array($responseType, [null, 'multiple_choice', 'multiple_select', 'likert_scale', 'likert_matrix', 'text'], true)) {
+            $responseType = null;
+        }
+
+        $usesOptions = in_array($responseType, ['multiple_choice', 'multiple_select'], true)
+            || ($responseType === null && $isMultipleChoiceCategory);
+
+        $options = $usesOptions
+            ? QuestionItem::parseOptionsText($itemData['options'] ?? null)
+            : null;
+
+        $allowMultiple = match ($responseType) {
+            'multiple_select' => true,
+            'multiple_choice', 'text', 'likert_scale', 'likert_matrix' => false,
+            default => $existingAllowMultiple,
+        };
+
+        $responseConfig = null;
+        if (in_array($responseType, ['likert_scale', 'likert_matrix'], true)) {
+            $rawConfig = is_array($itemData['response_config'] ?? null) ? $itemData['response_config'] : [];
+            $scaleMin = isset($rawConfig['scale_min']) && is_numeric($rawConfig['scale_min']) ? (int) $rawConfig['scale_min'] : 1;
+            $scaleMax = isset($rawConfig['scale_max']) && is_numeric($rawConfig['scale_max']) ? (int) $rawConfig['scale_max'] : 5;
+
+            $rawLabels = is_array($rawConfig['scale_labels'] ?? null) ? $rawConfig['scale_labels'] : [];
+            $scaleLabels = [];
+            for ($v = $scaleMin; $v <= $scaleMax; $v++) {
+                $lbl = $rawLabels[(string) $v] ?? $rawLabels[$v] ?? '';
+                $scaleLabels[(string) $v] = trim((string) $lbl);
+            }
+
+            $responseConfig = [
+                'scale_min' => $scaleMin,
+                'scale_max' => $scaleMax,
+                'scale_labels' => $scaleLabels,
+            ];
+
+            if ($responseType === 'likert_matrix') {
+                $rows = [];
+                $rawRows = is_array($rawConfig['rows'] ?? null) ? $rawConfig['rows'] : [];
+                $rowCounter = 1;
+                foreach ($rawRows as $rawRow) {
+                    if (! is_array($rawRow)) {
+                        continue;
+                    }
+                    $label = trim((string) ($rawRow['label'] ?? ''));
+                    if ($label === '') {
+                        continue;
+                    }
+                    $key = trim((string) ($rawRow['key'] ?? ''));
+                    if ($key === '') {
+                        $key = 'r' . $rowCounter;
+                    }
+                    $rows[] = [
+                        'key' => $key,
+                        'label' => $label,
+                    ];
+                    $rowCounter++;
+                }
+                $responseConfig['rows'] = $rows;
+            }
+        }
+
+        return [
+            'response_type' => $responseType,
+            'options' => $options,
+            'allow_multiple' => $allowMultiple,
+            'response_config' => $responseConfig,
+        ];
     }
 
     /**

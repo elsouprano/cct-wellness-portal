@@ -43,7 +43,7 @@ class StoreQuestionCategoryRequest extends FormRequest
                             if (! is_array($item)) {
                                 return false;
                             }
-                            if (($item['response_type'] ?? null) === 'text') {
+                            if (in_array($item['response_type'] ?? null, ['text', 'likert_scale', 'likert_matrix'], true)) {
                                 return true;
                             }
                             return is_string($item['options'] ?? null) && trim($item['options']) !== '';
@@ -61,7 +61,9 @@ class StoreQuestionCategoryRequest extends FormRequest
             'items.*.item_number' => 'required|integer|distinct',
             'items.*.prompt' => 'required|string',
             'items.*.options' => 'nullable|string',
-            'items.*.response_type' => 'nullable|in:default,text',
+            'items.*.response_type' => 'nullable|in:default,multiple_choice,multiple_select,likert_scale,likert_matrix,text',
+            'items.*.response_config' => 'nullable|array',
+            'items.*.question_part_id' => 'nullable|string',
             'items.*.question_subcategory_id' => 'nullable|string',
             'items.*.is_conditional' => 'nullable|boolean',
             'items.*.condition_groups' => 'nullable|array',
@@ -73,6 +75,11 @@ class StoreQuestionCategoryRequest extends FormRequest
             'subcategories.*.temp_id' => 'nullable|string',
             'subcategories.*.name' => 'required|string|max:255',
             'subcategories.*.display_order' => 'required|integer',
+            'parts' => 'nullable|array',
+            'parts.*.temp_id' => 'nullable|string',
+            'parts.*.title' => 'required|string|max:255',
+            'parts.*.description' => 'nullable|string|max:2000',
+            'parts.*.display_order' => 'required|integer',
         ];
     }
 
@@ -92,10 +99,15 @@ class StoreQuestionCategoryRequest extends FormRequest
                 }
             }
 
-            // Duplicate question prevention & subcategory reference integrity within category
+            // Duplicate question prevention & subcategory/part reference integrity within category
             $rawSubcats = $this->input('subcategories', []);
             $validTempIds = is_array($rawSubcats)
                 ? collect($rawSubcats)->pluck('temp_id')->filter(fn ($v) => is_string($v) && $v !== '')->all()
+                : [];
+
+            $rawParts = $this->input('parts', []);
+            $validPartTempIds = is_array($rawParts)
+                ? collect($rawParts)->pluck('temp_id')->filter(fn ($v) => is_string($v) && $v !== '')->all()
                 : [];
 
             $rawItems = $this->input('items', []);
@@ -111,6 +123,13 @@ class StoreQuestionCategoryRequest extends FormRequest
                 );
             }
 
+            \App\Models\QuestionItem::validateResponseTypeConfigs(
+                $validator,
+                (string) $this->input('scale_type'),
+                is_string($this->input('default_options')) ? $this->input('default_options') : null,
+                $rawItems
+            );
+
             $prompts = [];
             foreach ($rawItems as $idx => $item) {
                 if (!is_array($item)) {
@@ -120,6 +139,11 @@ class StoreQuestionCategoryRequest extends FormRequest
                 $subId = $item['question_subcategory_id'] ?? null;
                 if ($subId !== null && $subId !== '' && (!is_string($subId) || !in_array($subId, $validTempIds, true))) {
                     $validator->errors()->add("items.{$idx}.question_subcategory_id", 'The selected subcategory is invalid.');
+                }
+
+                $partId = $item['question_part_id'] ?? null;
+                if ($partId !== null && $partId !== '' && (!is_string($partId) || !in_array($partId, $validPartTempIds, true))) {
+                    $validator->errors()->add("items.{$idx}.question_part_id", 'The selected part/section is invalid.');
                 }
 
                 if (isset($item['prompt']) && is_string($item['prompt'])) {

@@ -187,16 +187,29 @@ class QuestionItemCondition extends Model
                     }
 
                     $parentItem = $itemsByNumber[$parentNum];
-                    if (($parentItem['response_type'] ?? null) === 'text') {
+                    $parentRespType = (string) ($parentItem['response_type'] ?? 'default');
+                    if (in_array($parentRespType, ['text', 'likert_matrix'], true)) {
                         $validator->errors()->add(
                             "items.{$idx}.condition_groups.{$gIdx}.rules.{$rIdx}.parent_item_number",
-                            "Parent Question #{$parentNum} is a free-text question and cannot be used as a conditional trigger."
+                            "Parent Question #{$parentNum} cannot be used as a conditional trigger."
                         );
                         continue;
                     }
-                    $allowedForParent = $scaleType === 'multiple_choice_unscored'
-                        ? (QuestionItem::parseOptionsText(is_string($parentItem['options'] ?? null) ? $parentItem['options'] : null) ?? $defaultOpts)
-                        : $numericOptions;
+                    if ($parentRespType === 'likert_scale') {
+                        $pCfg = is_array($parentItem['response_config'] ?? null) ? $parentItem['response_config'] : [];
+                        $allowedForParent = [];
+                        if (isset($pCfg['scale_min'], $pCfg['scale_max']) && is_numeric($pCfg['scale_min']) && is_numeric($pCfg['scale_max']) && (int) $pCfg['scale_max'] >= (int) $pCfg['scale_min']) {
+                            for ($n = (int) $pCfg['scale_min']; $n <= (int) $pCfg['scale_max']; $n++) {
+                                $allowedForParent[] = (string) $n;
+                            }
+                        }
+                    } elseif (in_array($parentRespType, ['multiple_choice', 'multiple_select'], true)) {
+                        $allowedForParent = QuestionItem::parseOptionsText(is_string($parentItem['options'] ?? null) ? $parentItem['options'] : null) ?? $defaultOpts;
+                    } else {
+                        $allowedForParent = $scaleType === 'multiple_choice_unscored'
+                            ? (QuestionItem::parseOptionsText(is_string($parentItem['options'] ?? null) ? $parentItem['options'] : null) ?? $defaultOpts)
+                            : $numericOptions;
+                    }
 
                     foreach ($normalizedTriggers as $tv) {
                         if (! in_array($tv, $allowedForParent, true)) {

@@ -118,7 +118,12 @@
             }
         }
 
-        $isMatrix = $hasNumericScale || $hasUniformShortMc;
+        $hasMixedResponseTypes = $catResponses->contains(function ($rItem) use ($cfg) {
+            $qItem = $rItem->questionItem ?? $cfg?->questionItems->firstWhere('item_number', $rItem->item_number);
+            return $qItem && in_array($qItem->response_type, ['likert_matrix', 'likert_scale', 'text', 'multiple_choice', 'multiple_select'], true);
+        });
+
+        $isMatrix = ! $hasMixedResponseTypes && ($hasNumericScale || $hasUniformShortMc);
         $matrixCols = [];
 
         if ($hasNumericScale) {
@@ -704,13 +709,46 @@
                                             || in_array($categoryConfig?->scale_type, ['multiple_choice_unscored', 'multiple_choice'], true)
                                             || (! $hasNumericScale && ! empty($itemOptions));
 
+                                        $isLikertMatrix = $questionItem ? $questionItem->isLikertMatrix() : false;
+                                        $isLikertScale = $questionItem ? $questionItem->isLikertScale() : false;
+                                        $matrixDisplayRows = [];
                                         $rawAnswer = trim((string) ($response->response_value ?? ''));
 
                                         $selectedMultiTokens = [];
                                         $otherSpecs = [];
                                         $answerSummaryLabel = $rawAnswer !== '' ? $rawAnswer : 'No response';
 
-                                        if ($isMc && ! empty($itemOptions)) {
+                                        if ($isLikertMatrix) {
+                                            $decodedMatrix = $rawAnswer !== '' ? json_decode($rawAnswer, true) : null;
+                                            $itemScale = $questionItem->effectiveScaleConfig($categoryConfig);
+                                            $itemScaleLabels = $itemScale['scale_labels'] ?? [];
+                                            $configuredRows = $questionItem->matrixRows();
+                                            $rowLabelMap = [];
+                                            foreach ($configuredRows as $cRow) {
+                                                $rowLabelMap[$cRow['key']] = $cRow['label'];
+                                            }
+                                            if (is_array($decodedMatrix)) {
+                                                foreach ($decodedMatrix as $rKey => $rVal) {
+                                                    $valStr = (string) $rVal;
+                                                    $valLbl = $itemScaleLabels[$valStr] ?? $itemScaleLabels[(int) $rVal] ?? null;
+                                                    $matrixDisplayRows[] = [
+                                                        'label' => $rowLabelMap[(string) $rKey] ?? (string) $rKey,
+                                                        'value' => $valStr,
+                                                        'scale_label' => ($valLbl !== null && $valLbl !== '') ? $valLbl : null,
+                                                    ];
+                                                }
+                                            }
+                                            $answerSummaryLabel = ! empty($matrixDisplayRows)
+                                                ? count($matrixDisplayRows) . ' statements answered'
+                                                : 'No response';
+                                        } elseif ($isLikertScale && $rawAnswer !== '') {
+                                            $itemScale = $questionItem->effectiveScaleConfig($categoryConfig);
+                                            $itemScaleLabels = $itemScale['scale_labels'] ?? [];
+                                            $matchedLbl = $itemScaleLabels[$rawAnswer] ?? $itemScaleLabels[(int) $rawAnswer] ?? null;
+                                            $answerSummaryLabel = ($matchedLbl !== null && $matchedLbl !== '')
+                                                ? "{$rawAnswer} — {$matchedLbl}"
+                                                : "{$rawAnswer} (Scale " . ($itemScale['scale_min'] ?? 1) . '–' . ($itemScale['scale_max'] ?? 5) . ')';
+                                        } elseif ($isMc && ! empty($itemOptions)) {
                                             $otherOpts = array_values(array_filter(
                                                 array_map('strval', $itemOptions),
                                                 static fn (string $opt): bool => preg_match('/^others?\b/i', trim($opt)) === 1
@@ -887,7 +925,21 @@
                                             </div>
 
                                             <div class="pl-0 sm:pl-9">
-                                                @if($isMc && ! empty($itemOptions))
+                                                @if($isLikertMatrix && ! empty($matrixDisplayRows))
+                                                    <div class="rounded-token-md border border-border overflow-hidden divide-y divide-border/70 bg-surface-subtle/30">
+                                                        @foreach($matrixDisplayRows as $mRow)
+                                                            <div class="px-3 py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 text-xs">
+                                                                <span class="text-foreground font-medium">{{ $mRow['label'] }}</span>
+                                                                <span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-token-sm bg-primary-subtle text-primary border border-primary/20 font-semibold shrink-0">
+                                                                    <span class="tabular-nums">{{ $mRow['value'] }}</span>
+                                                                    @if($mRow['scale_label'])
+                                                                        <span class="text-foreground/80 font-medium">— {{ $mRow['scale_label'] }}</span>
+                                                                    @endif
+                                                                </span>
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                @elseif($isMc && ! empty($itemOptions))
                                                     <div class="flex flex-wrap gap-1.5" role="list" aria-label="Question {{ $response->item_number }} choices">
                                                         @foreach($itemOptions as $optIdx => $optText)
                                                             @php

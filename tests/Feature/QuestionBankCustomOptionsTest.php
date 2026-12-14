@@ -439,7 +439,7 @@ class QuestionBankCustomOptionsTest extends TestCase
             ->get(route('question-bank.create'));
 
         $createResponse->assertOk();
-        $createResponse->assertSee('x-show="scaleType === \'multiple_choice_unscored\' && item.response_type !== \'text\'"', false);
+        $createResponse->assertSee('x-show="item.response_type === \'multiple_choice\' || item.response_type === \'multiple_select\' || (scaleType === \'multiple_choice_unscored\' && item.response_type === \'default\')"', false);
         $createResponse->assertSee('x-model="item.useCustomOptions"', false);
         $createResponse->assertSee('x-model="item.options"', false);
         $createResponse->assertSee(':name="\'items[\'+index+\'][options]\'"', false);
@@ -473,7 +473,7 @@ class QuestionBankCustomOptionsTest extends TestCase
             ->get(route('question-bank.edit', $category));
 
         $editResponse->assertOk();
-        $editResponse->assertSee('x-show="scaleType === \'multiple_choice_unscored\' && item.response_type !== \'text\'"', false);
+        $editResponse->assertSee('x-show="item.response_type === \'multiple_choice\' || item.response_type === \'multiple_select\' || (scaleType === \'multiple_choice_unscored\' && item.response_type === \'default\')"', false);
         $editResponse->assertSee('x-model="item.useCustomOptions"', false);
         $editResponse->assertSee('x-model="item.options"', false);
         $editResponse->assertSee(':name="\'items[\'+index+\'][options]\'"', false);

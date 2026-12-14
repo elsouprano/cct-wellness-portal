@@ -47,7 +47,7 @@ class UpdateQuestionCategoryRequest extends FormRequest
                             if (! is_array($item)) {
                                 return false;
                             }
-                            if (($item['response_type'] ?? null) === 'text') {
+                            if (in_array($item['response_type'] ?? null, ['text', 'likert_scale', 'likert_matrix'], true)) {
                                 return true;
                             }
                             return is_string($item['options'] ?? null) && trim($item['options']) !== '';
@@ -66,7 +66,9 @@ class UpdateQuestionCategoryRequest extends FormRequest
             'items.*.item_number' => 'required|integer|distinct',
             'items.*.prompt' => 'required|string',
             'items.*.options' => 'nullable|string',
-            'items.*.response_type' => 'nullable|in:default,text',
+            'items.*.response_type' => 'nullable|in:default,multiple_choice,multiple_select,likert_scale,likert_matrix,text',
+            'items.*.response_config' => 'nullable|array',
+            'items.*.question_part_id' => 'nullable|string',
             'items.*.question_subcategory_id' => 'nullable|string',
             'items.*.is_conditional' => 'nullable|boolean',
             'items.*.condition_groups' => 'nullable|array',
@@ -79,6 +81,12 @@ class UpdateQuestionCategoryRequest extends FormRequest
             'subcategories.*.temp_id' => 'nullable|string',
             'subcategories.*.name' => 'required|string|max:255',
             'subcategories.*.display_order' => 'required|integer',
+            'parts' => 'nullable|array',
+            'parts.*.id' => ['nullable', 'integer', Rule::exists('question_parts', 'id')->where('question_category_id', $categoryId)],
+            'parts.*.temp_id' => 'nullable|string',
+            'parts.*.title' => 'required|string|max:255',
+            'parts.*.description' => 'nullable|string|max:2000',
+            'parts.*.display_order' => 'required|integer',
             'pairs' => 'nullable|array',
             'pairs.*.id' => ['nullable', 'integer', Rule::exists('correlated_question_pairs', 'id')->where('question_category_id', $categoryId)],
             'pairs.*.question_item_id_a' => ['required', Rule::exists('question_items', 'id')->where('question_category_id', $categoryId)],
@@ -128,6 +136,28 @@ class UpdateQuestionCategoryRequest extends FormRequest
             }
             $validSubRefs = array_values(array_unique($validSubRefs));
 
+            $rawParts = $this->input('parts', []);
+            $validPartRefs = [];
+            if (is_array($rawParts)) {
+                foreach ($rawParts as $part) {
+                    if (!is_array($part)) {
+                        continue;
+                    }
+                    if (!empty($part['temp_id']) && is_string($part['temp_id'])) {
+                        $validPartRefs[] = $part['temp_id'];
+                    }
+                    if (!empty($part['id'])) {
+                        $validPartRefs[] = (string) $part['id'];
+                    }
+                }
+            }
+            if ($category instanceof \App\Models\QuestionCategory) {
+                foreach ($category->parts()->pluck('id')->all() as $ownedPartId) {
+                    $validPartRefs[] = (string) $ownedPartId;
+                }
+            }
+            $validPartRefs = array_values(array_unique($validPartRefs));
+
             $rawItems = $this->input('items', []);
             if (!is_array($rawItems)) {
                 return;
@@ -141,7 +171,14 @@ class UpdateQuestionCategoryRequest extends FormRequest
                 );
             }
 
-            // Duplicate question prevention & subcategory ownership validation
+            \App\Models\QuestionItem::validateResponseTypeConfigs(
+                $validator,
+                (string) $this->input('scale_type'),
+                is_string($this->input('default_options')) ? $this->input('default_options') : null,
+                $rawItems
+            );
+
+            // Duplicate question prevention & subcategory/part ownership validation
             $prompts = [];
             foreach ($rawItems as $idx => $item) {
                 if (!is_array($item)) {
@@ -151,6 +188,11 @@ class UpdateQuestionCategoryRequest extends FormRequest
                 $subId = $item['question_subcategory_id'] ?? null;
                 if ($subId !== null && $subId !== '' && (!is_scalar($subId) || !in_array((string) $subId, $validSubRefs, true))) {
                     $validator->errors()->add("items.{$idx}.question_subcategory_id", 'The selected subcategory does not belong to this category.');
+                }
+
+                $partId = $item['question_part_id'] ?? null;
+                if ($partId !== null && $partId !== '' && (!is_scalar($partId) || !in_array((string) $partId, $validPartRefs, true))) {
+                    $validator->errors()->add("items.{$idx}.question_part_id", 'The selected part/section does not belong to this category.');
                 }
 
                 if (isset($item['prompt']) && is_string($item['prompt'])) {

@@ -23,6 +23,7 @@
         $initialChoices = [];
         $initialOtherText = [];
         $initialMulti = [];
+        $initialMatrix = [];
         $sectionInstructions = [];
         $pageSize = 3;
         $sIdx = 1;
@@ -38,6 +39,8 @@
             $conditionsMap = [];
             $requiredMap = [];
             $allowedOptionsMap = [];
+            $matrixRowsMap = [];
+            $partByItem = [];
             $firstUnansweredVisibleIdx = 0;
             $foundUnanswered = false;
             $visiblePos = 0;
@@ -47,6 +50,14 @@
                 $itemNums[] = $itemNum;
                 $isReq = (bool) ($qObj->is_required ?? true);
                 $requiredMap[$itemNum] = $isReq;
+
+                if ($qObj->question_part_id && $qObj->relationLoaded('part') && $qObj->part) {
+                    $partByItem[$itemNum] = [
+                        'id' => (int) $qObj->part->id,
+                        'title' => (string) $qObj->part->title,
+                        'description' => $qObj->part->description ? (string) $qObj->part->description : null,
+                    ];
+                }
 
                 if ($qObj->relationLoaded('conditions') && $qObj->conditions->isNotEmpty()) {
                     $rulesList = [];
@@ -67,10 +78,46 @@
                 }
 
                 $isInitiallyVisible = isset($initialVisibleSet[$itemNum]);
-                $savedVal = $isInitiallyVisible
-                    ? (string) old('responses.'.$catItem->name.'.'.$qObj->item_number, $catResponses[$qObj->item_number] ?? '')
+                $rawOldOrSaved = $isInitiallyVisible
+                    ? old('responses.'.$catItem->name.'.'.$qObj->item_number, $catResponses[$qObj->item_number] ?? '')
                     : '';
+                $savedVal = is_array($rawOldOrSaved)
+                    ? (json_encode($rawOldOrSaved, JSON_UNESCAPED_UNICODE) ?: '')
+                    : (string) $rawOldOrSaved;
                 $qKey = $catItem->name.'|'.$qObj->item_number;
+
+                if ($qObj->isLikertMatrix()) {
+                    $mRows = $qObj->matrixRows();
+                    $mRowKeys = array_map(static fn (array $r): string => $r['key'], $mRows);
+                    $matrixRowsMap[$itemNum] = $mRowKeys;
+                    $decodedM = is_array($rawOldOrSaved)
+                        ? $rawOldOrSaved
+                        : ($savedVal !== '' ? json_decode($savedVal, true) : null);
+                    $cleanM = [];
+                    if (is_array($decodedM)) {
+                        foreach ($mRowKeys as $rk) {
+                            if (isset($decodedM[$rk]) && trim((string) $decodedM[$rk]) !== '') {
+                                $cleanM[$rk] = trim((string) $decodedM[$rk]);
+                            }
+                        }
+                    }
+                    $initialMatrix[$qKey] = (object) $cleanM;
+                    $initialAnswers[$qKey] = ! empty($cleanM) ? (json_encode($cleanM, JSON_UNESCAPED_UNICODE) ?: '') : '';
+                    $initialChoices[$qKey] = '';
+                    $initialOtherText[$qKey] = '';
+                    $initialMulti[$qKey] = [];
+
+                    if ($isInitiallyVisible) {
+                        $hasAllRows = ! empty($mRowKeys) && count($cleanM) === count($mRowKeys);
+                        if (! $foundUnanswered && $isReq && ! $hasAllRows) {
+                            $firstUnansweredVisibleIdx = $visiblePos;
+                            $foundUnanswered = true;
+                        }
+                        $visiblePos++;
+                    }
+                    continue;
+                }
+
                 $qAllowed = $qObj->effectiveOptions($catItem);
                 $qAllowMulti = $qObj->allowsMultiple($catItem);
                 if ($qAllowMulti) {
@@ -179,6 +226,8 @@
                 'conditions' => (object) $conditionsMap,
                 'requiredMap' => (object) $requiredMap,
                 'allowedOptionsMap' => (object) $allowedOptionsMap,
+                'matrixRowsMap' => (object) $matrixRowsMap,
+                'partByItem' => (object) $partByItem,
                 'initialQ' => $snappedInitialPage,
                 'isNumericScale' => ($catItem->scale_min !== null && $catItem->scale_max !== null && $catItem->scale_type !== 'multiple_choice_unscored' && $catItem->scale_type !== 'multiple_choice'),
             ];
@@ -568,11 +617,28 @@
                                     @foreach($qItems as $qIdx => $item)
                                         @php
                                             $isTextItem = $item->isTextResponse();
+                                            $isLikertMatrixItem = $item->isLikertMatrix();
+                                            $isLikertScaleItem = $item->isLikertScale();
+                                            $isExplicitChoice = in_array($item->response_type, ['multiple_choice', 'multiple_select'], true);
                                             $itemOptions = $item->effectiveOptions($data);
                                             $isMultiSelect = $item->allowsMultiple($data);
-                                            $isMc = ! $isTextItem && ($isMultiSelect || $data->scale_type === 'multiple_choice_unscored' || $data->scale_type === 'multiple_choice' || ($data->scale_min === null && !empty($itemOptions)));
-                                            $savedValue = (string) old('responses.'.$data->name.'.'.$item->item_number, $existingResponses[$data->name][$item->item_number] ?? '');
+                                            $isMc = ! $isTextItem && ! $isLikertMatrixItem && ! $isLikertScaleItem && ($isExplicitChoice || $isMultiSelect || $data->scale_type === 'multiple_choice_unscored' || $data->scale_type === 'multiple_choice' || ($data->scale_min === null && !empty($itemOptions)));
+                                            $rawItemOldOrSaved = old('responses.'.$data->name.'.'.$item->item_number, $existingResponses[$data->name][$item->item_number] ?? '');
+                                            $savedValue = is_array($rawItemOldOrSaved)
+                                                ? (json_encode($rawItemOldOrSaved, JSON_UNESCAPED_UNICODE) ?: '')
+                                                : (string) $rawItemOldOrSaved;
+                                            $itemPart = $item->question_part_id && $item->relationLoaded('part') ? $item->part : null;
                                         @endphp
+                                        @if($itemPart)
+                                            <div x-show="shouldShowPartHeader({{ $stepIndex }}, {{ $item->item_number }})"
+                                                 x-cloak
+                                                 class="rounded-token-md border-l-4 border-primary bg-primary-subtle/40 px-4 py-3">
+                                                <h3 class="text-sm sm:text-base font-heading font-bold text-foreground">{{ $itemPart->title }}</h3>
+                                                @if($itemPart->description)
+                                                    <p class="text-xs sm:text-sm text-foreground/80 mt-0.5 leading-relaxed">{{ $itemPart->description }}</p>
+                                                @endif
+                                            </div>
+                                        @endif
                                         <div x-show="isItemVisibleOnCurrentPage({{ $stepIndex }}, {{ $item->item_number }})"
                                              x-cloak
                                              :class="hasQuestionError('{{ $data->name }}', {{ $item->item_number }}) ? 'border-border border-l-4 border-l-destructive bg-destructive-subtle/15' : 'border-border/80 bg-surface'"
@@ -604,7 +670,89 @@
 
                                             <!-- Answer Options -->
                                             <div class="mt-3.5 sm:mt-4">
-                                                @if($isMc && !empty($itemOptions))
+                                                @if($isLikertMatrixItem)
+                                                    @php
+                                                        $matrixScale = $item->effectiveScaleConfig($data);
+                                                        $matrixMin = (int) ($matrixScale['scale_min'] ?? 1);
+                                                        $matrixMax = (int) ($matrixScale['scale_max'] ?? 5);
+                                                        $matrixLabels = is_array($matrixScale['scale_labels'] ?? null) ? $matrixScale['scale_labels'] : [];
+                                                        $matrixRows = $item->matrixRows();
+                                                    @endphp
+                                                    @foreach($matrixRows as $mRow)
+                                                        <input type="hidden"
+                                                               name="responses[{{ $data->name }}][{{ $item->item_number }}][{{ $mRow['key'] }}]"
+                                                               :value="(matrixAnswers['{{ $data->name }}|{{ $item->item_number }}'] || {})['{{ $mRow['key'] }}'] ?? ''">
+                                                    @endforeach
+
+                                                    <!-- Desktop / Tablet Matrix Table -->
+                                                    <div class="hidden md:block overflow-x-auto rounded-token-md border border-border">
+                                                        <table class="min-w-full divide-y divide-border text-sm">
+                                                            <thead class="bg-surface-subtle">
+                                                                <tr>
+                                                                    <th scope="col" class="px-4 py-3 text-left text-xs font-bold uppercase tracking-wider text-muted-foreground">Statement</th>
+                                                                    @for($sVal = $matrixMin; $sVal <= $matrixMax; $sVal++)
+                                                                        @php $sLbl = (string) ($matrixLabels[(string) $sVal] ?? $matrixLabels[$sVal] ?? ''); @endphp
+                                                                        <th scope="col" class="px-2 py-3 text-center text-xs font-semibold text-foreground min-w-[68px]">
+                                                                            <div class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-surface border border-primary/30 text-primary font-bold tabular-nums">{{ $sVal }}</div>
+                                                                            @if($sLbl !== '')
+                                                                                <div class="text-[11px] font-medium text-muted-foreground mt-1 leading-tight">{{ $sLbl }}</div>
+                                                                            @endif
+                                                                        </th>
+                                                                    @endfor
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody class="divide-y divide-border/70 bg-surface">
+                                                                @foreach($matrixRows as $mRow)
+                                                                    <tr class="hover:bg-surface-subtle/50 transition-colors">
+                                                                        <td class="px-4 py-3 text-sm font-medium text-foreground">{{ $mRow['label'] }}</td>
+                                                                        @for($sVal = $matrixMin; $sVal <= $matrixMax; $sVal++)
+                                                                            <td class="px-2 py-2.5 text-center">
+                                                                                <label class="inline-flex items-center justify-center min-w-[44px] min-h-[44px] cursor-pointer rounded-token-sm hover:bg-primary-subtle/50">
+                                                                                    <input type="radio"
+                                                                                           name="matrix_desktop[{{ $data->name }}][{{ $item->item_number }}][{{ $mRow['key'] }}]"
+                                                                                           value="{{ $sVal }}"
+                                                                                           data-matrix-item="{{ $data->name }}|{{ $item->item_number }}"
+                                                                                           :checked="isMatrixSelected('{{ $data->name }}', {{ $item->item_number }}, '{{ $mRow['key'] }}', '{{ $sVal }}')"
+                                                                                           @change="onMatrixSelect('{{ $data->name }}', {{ $item->item_number }}, '{{ $mRow['key'] }}', '{{ $sVal }}')"
+                                                                                           aria-label="{{ $mRow['label'] }} — {{ $sVal }}"
+                                                                                           class="w-4 h-4 text-primary border-border-strong focus:ring-primary cursor-pointer">
+                                                                                </label>
+                                                                            </td>
+                                                                        @endfor
+                                                                    </tr>
+                                                                @endforeach
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+
+                                                    <!-- Mobile Stacked Matrix Cards -->
+                                                    <div class="md:hidden space-y-3">
+                                                        @foreach($matrixRows as $mRow)
+                                                            <div class="p-3.5 rounded-token-md border border-border bg-surface-subtle/30 space-y-2.5">
+                                                                <p class="text-xs sm:text-sm font-semibold text-foreground">{{ $mRow['label'] }}</p>
+                                                                <div class="grid grid-cols-3 gap-2">
+                                                                    @for($sVal = $matrixMin; $sVal <= $matrixMax; $sVal++)
+                                                                        @php $sLbl = (string) ($matrixLabels[(string) $sVal] ?? $matrixLabels[$sVal] ?? ''); @endphp
+                                                                        <label :class="isMatrixSelected('{{ $data->name }}', {{ $item->item_number }}, '{{ $mRow['key'] }}', '{{ $sVal }}') ? 'bg-primary-subtle border-primary ring-1 ring-primary text-foreground' : 'bg-surface border-border text-muted-foreground'"
+                                                                               class="flex flex-col items-center justify-center text-center min-h-[48px] px-2 py-1.5 rounded-token-sm border cursor-pointer transition-colors">
+                                                                            <input type="radio"
+                                                                                   name="matrix_mobile[{{ $data->name }}][{{ $item->item_number }}][{{ $mRow['key'] }}]"
+                                                                                   value="{{ $sVal }}"
+                                                                                   data-matrix-item="{{ $data->name }}|{{ $item->item_number }}"
+                                                                                   :checked="isMatrixSelected('{{ $data->name }}', {{ $item->item_number }}, '{{ $mRow['key'] }}', '{{ $sVal }}')"
+                                                                                   @change="onMatrixSelect('{{ $data->name }}', {{ $item->item_number }}, '{{ $mRow['key'] }}', '{{ $sVal }}')"
+                                                                                   class="sr-only">
+                                                                            <span class="text-xs font-bold tabular-nums">{{ $sVal }}</span>
+                                                                            @if($sLbl !== '')
+                                                                                <span class="text-[10px] leading-tight line-clamp-2 mt-0.5">{{ \Illuminate\Support\Str::limit($sLbl, 24) }}</span>
+                                                                            @endif
+                                                                        </label>
+                                                                    @endfor
+                                                                </div>
+                                                            </div>
+                                                        @endforeach
+                                                    </div>
+                                                @elseif($isMc && !empty($itemOptions))
                                                     @php
                                                         $optCount = count($itemOptions);
                                                         $maxOptLen = $optCount > 0 ? max(array_map(static fn ($o) => mb_strlen((string) $o), $itemOptions)) : 0;
@@ -689,10 +837,13 @@
                                                                    placeholder="Please specify...">
                                                         </div>
                                                     @endif
-                                                @elseif(! $isTextItem && $data->scale_min !== null && $data->scale_max !== null)
+                                                @elseif($isLikertScaleItem || (! $isTextItem && $data->scale_min !== null && $data->scale_max !== null))
                                                     @php
-                                                        $scaleLabels = $data->scale_labels ?? [];
-                                                        if (empty($scaleLabels)) {
+                                                        $itemScaleConfig = $item->effectiveScaleConfig($data);
+                                                        $renderScaleMin = (int) ($itemScaleConfig['scale_min'] ?? $data->scale_min ?? 1);
+                                                        $renderScaleMax = (int) ($itemScaleConfig['scale_max'] ?? $data->scale_max ?? 5);
+                                                        $scaleLabels = is_array($itemScaleConfig['scale_labels'] ?? null) ? $itemScaleConfig['scale_labels'] : ($data->scale_labels ?? []);
+                                                        if (empty($scaleLabels) && ! $isLikertScaleItem) {
                                                             $lowerName = strtolower($data->name);
                                                             if ($lowerName === 'dass21') $scaleLabels = [0 => 'Did not apply', 1 => 'Some degree', 2 => 'Considerable', 3 => 'Very much'];
                                                             elseif ($lowerName === 'erq') $scaleLabels = [1 => 'Strongly disagree', 4 => 'Neutral', 7 => 'Strongly agree'];
@@ -700,7 +851,7 @@
                                                             elseif ($lowerName === 'cat') $scaleLabels = [1 => 'Not at all', 4 => 'Somewhat', 7 => 'Very much'];
                                                             elseif ($lowerName === 'ffmq') $scaleLabels = [1 => 'Never / rarely true', 5 => 'Very often / always'];
                                                         }
-                                                        $scaleCount = ($data->scale_max - $data->scale_min) + 1;
+                                                        $scaleCount = ($renderScaleMax - $renderScaleMin) + 1;
                                                         $mobileCols = $scaleCount <= 4 ? 'grid-cols-2' : 'grid-cols-3';
                                                         $desktopCols = match ($scaleCount) {
                                                             2 => 'sm:grid-cols-2',
@@ -713,9 +864,9 @@
                                                         };
                                                     @endphp
                                                     <div class="grid {{ $mobileCols }} {{ $desktopCols }} gap-2">
-                                                        @for($i = $data->scale_min; $i <= $data->scale_max; $i++)
+                                                        @for($i = $renderScaleMin; $i <= $renderScaleMax; $i++)
                                                             @php
-                                                                $rawScaleLabel = isset($scaleLabels[$i]) ? (string) $scaleLabels[$i] : '';
+                                                                $rawScaleLabel = (string) ($scaleLabels[(string) $i] ?? $scaleLabels[$i] ?? '');
                                                                 $shortScaleLabel = \Illuminate\Support\Str::limit($rawScaleLabel, 34);
                                                             @endphp
                                                             <label title="{{ $rawScaleLabel ?: $i }}"
@@ -855,6 +1006,7 @@
                     choices: @json($initialChoices),
                     otherTexts: @json($initialOtherText),
                     multiSelections: @json($initialMulti),
+                    matrixAnswers: @json($initialMatrix),
                     clearedItems: {},
                     invalidKeys: {},
                     instructionsDismissed: {},
@@ -1383,12 +1535,53 @@
                         return this.qIndex <= pos && pos < (this.qIndex + this.pageSize);
                     },
 
+                    shouldShowPartHeader(stepNum, itemNum) {
+                        const meta = this.sectionMeta[stepNum];
+                        if (!meta || !meta.partByItem) return false;
+                        const partInfo = meta.partByItem[itemNum];
+                        if (!partInfo) return false;
+                        const visible = this.visibleItemsForStep(stepNum);
+                        const pos = visible.indexOf(Number(itemNum));
+                        if (pos === -1 || pos < this.qIndex || pos >= (this.qIndex + this.pageSize)) return false;
+                        if (pos === this.qIndex) return true;
+                        const prevItemNum = visible[pos - 1];
+                        const prevPart = prevItemNum !== undefined ? meta.partByItem[prevItemNum] : null;
+                        return !prevPart || Number(prevPart.id) !== Number(partInfo.id);
+                    },
+
+                    isMatrixSelected(category, itemNumber, rowKey, val) {
+                        const key = `${category}|${itemNumber}`;
+                        const map = this.matrixAnswers[key];
+                        return Boolean(map && String(map[rowKey] ?? '') === String(val));
+                    },
+
+                    onMatrixSelect(category, itemNumber, rowKey, val) {
+                        const key = `${category}|${itemNumber}`;
+                        if (!this.matrixAnswers[key] || typeof this.matrixAnswers[key] !== 'object') {
+                            this.matrixAnswers[key] = {};
+                        }
+                        this.matrixAnswers[key] = { ...this.matrixAnswers[key], [rowKey]: String(val) };
+                        this.answers[key] = JSON.stringify(this.matrixAnswers[key]);
+                        delete this.clearedItems[key];
+
+                        const meta = this.sectionMeta[this.step];
+                        const requiredRows = (meta && meta.matrixRowsMap && Array.isArray(meta.matrixRowsMap[itemNumber]))
+                            ? meta.matrixRowsMap[itemNumber]
+                            : [];
+                        const allAnswered = requiredRows.length === 0 || requiredRows.every(rk => String(this.matrixAnswers[key][rk] ?? '').trim() !== '');
+                        if (allAnswered) {
+                            this.clearQuestionError(category, itemNumber);
+                        }
+                        this.recordTiming(category, itemNumber);
+                    },
+
                     clearItemState(category, itemNum) {
                         const key = `${category}|${itemNum}`;
                         delete this.answers[key];
                         delete this.choices[key];
                         delete this.multiSelections[key];
                         delete this.otherTexts[key];
+                        delete this.matrixAnswers[key];
                         delete this.invalidKeys[key];
                         delete this.questionShownAt[key];
                         this.clearedItems[key] = true;
@@ -1411,6 +1604,9 @@
                             });
                             const multiFieldName = `responses[${category}][${itemNum}][]`;
                             form.querySelectorAll(`[name="${CSS.escape(multiFieldName)}"]`).forEach(el => {
+                                el.checked = false;
+                            });
+                            form.querySelectorAll(`[data-matrix-item="${CSS.escape(key)}"]`).forEach(el => {
                                 el.checked = false;
                             });
                         }
@@ -1470,7 +1666,12 @@
                         if (!meta) return false;
                         if (!this.isItemVisible(stepNum, itemNum)) return true;
                         if (meta.requiredMap && meta.requiredMap[itemNum] === false) return true;
-                        const cached = this.answers[`${meta.code}|${itemNum}`];
+                        const key = `${meta.code}|${itemNum}`;
+                        if (meta.matrixRowsMap && Array.isArray(meta.matrixRowsMap[itemNum]) && meta.matrixRowsMap[itemNum].length > 0) {
+                            const mat = this.matrixAnswers[key] || {};
+                            return meta.matrixRowsMap[itemNum].every(rk => String(mat[rk] ?? '').trim() !== '');
+                        }
+                        const cached = this.answers[key];
                         if (cached !== undefined && String(cached).trim() !== '') {
                             return true;
                         }

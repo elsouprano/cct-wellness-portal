@@ -338,8 +338,29 @@ class ResponseQualityAssessmentService
                 ];
                 continue;
             } else {
-                // Numeric / Likert scales: count identical response values
-                $valueCounts = $catResponses->groupBy('response_value')->map->count();
+                // Numeric / Likert scales: exclude free-text, matrix JSON, and choice overrides
+                $numericResponses = $catResponses;
+                if ($catModel && $catModel->relationLoaded('questionItems')) {
+                    $itemsByNum = $catModel->questionItems->keyBy('item_number');
+                    $numericResponses = $catResponses->filter(function ($r) use ($itemsByNum) {
+                        $item = $itemsByNum->get($r->item_number);
+                        if ($item && in_array($item->response_type, ['text', 'likert_matrix', 'multiple_choice', 'multiple_select'], true)) {
+                            return false;
+                        }
+                        return is_numeric($r->response_value);
+                    });
+                }
+
+                $totalInCategory = $numericResponses->count();
+                if ($totalInCategory < 5) {
+                    $categoryMetrics[$categoryName] = [
+                        'total_items' => $totalInCategory,
+                        'status' => 'skipped_size_too_small',
+                    ];
+                    continue;
+                }
+
+                $valueCounts = $numericResponses->groupBy('response_value')->map->count();
                 $maxFrequency = $valueCounts->max();
                 $repeatedValue = (string) $valueCounts->sortDesc()->keys()->first();
             }

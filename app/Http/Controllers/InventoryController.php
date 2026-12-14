@@ -126,7 +126,7 @@ class InventoryController extends Controller
         // Pull categories and items from DB
         $inventoryConfig = QuestionCategory::where('academic_year_id', $currentYear->id)
             ->forYearLevel($yearLevel, $currentYear->id)
-            ->with(['questionItems.subcategory', 'questionItems.conditions.parentItem'])
+            ->with(['parts', 'questionItems.part', 'questionItems.subcategory', 'questionItems.conditions.parentItem'])
             ->orderBy('display_order')
             ->get();
 
@@ -151,7 +151,21 @@ class InventoryController extends Controller
                         continue;
                     }
                     $val = $catResponses[$num] ?? null;
-                    if ($val === null || trim((string) $val) === '') {
+                    if ($qItem->isLikertMatrix()) {
+                        $decoded = is_string($val) ? json_decode($val, true) : (is_array($val) ? $val : null);
+                        $rows = $qItem->matrixRows();
+                        if (! is_array($decoded) || empty($rows)) {
+                            $allVisibleRequiredAnswered = false;
+                            break;
+                        }
+                        foreach ($rows as $row) {
+                            $rowVal = $decoded[$row['key']] ?? null;
+                            if ($rowVal === null || trim((string) $rowVal) === '') {
+                                $allVisibleRequiredAnswered = false;
+                                break 2;
+                            }
+                        }
+                    } elseif ($val === null || trim((string) $val) === '') {
                         $allVisibleRequiredAnswered = false;
                         break;
                     }
@@ -597,7 +611,97 @@ class InventoryController extends Controller
             return [$requiredRule, $scalarCheck, 'string', 'max:500'];
         }
 
-        if ($category->scale_type === 'numeric_scale' && $category->scale_min !== null && $category->scale_max !== null) {
+        if ($item->isLikertScale()) {
+            $scale = $item->effectiveScaleConfig($category);
+            $min = $scale['scale_min'] ?? 1;
+            $max = $scale['scale_max'] ?? 5;
+            return [$requiredRule, $scalarCheck, 'integer', "min:{$min}", "max:{$max}"];
+        }
+
+        if ($item->isLikertMatrix()) {
+            $scale = $item->effectiveScaleConfig($category);
+            $rows = $item->matrixRows();
+            $expectedKeys = array_map(static fn (array $r): string => $r['key'], $rows);
+
+            return [
+                $requiredRule,
+                function (string $attribute, mixed $value, \Closure $fail) use ($expectedKeys, $scale, $isRequired): void {
+                    if ($value === null || $value === '' || $value === []) {
+                        if ($isRequired) {
+                            $fail('Please answer all statements in this matrix.');
+                        }
+
+                        return;
+                    }
+
+                    $decoded = null;
+                    if (is_array($value)) {
+                        $decoded = $value;
+                    } elseif (is_string($value)) {
+                        $trimmed = trim($value);
+                        if ($trimmed === '') {
+                            if ($isRequired) {
+                                $fail('Please answer all statements in this matrix.');
+                            }
+                            return;
+                        }
+                        $parsed = json_decode($trimmed, true);
+                        if (is_array($parsed)) {
+                            $decoded = $parsed;
+                        }
+                    }
+
+                    if (! is_array($decoded)) {
+                        $fail('Invalid matrix response format.');
+
+                        return;
+                    }
+
+                    foreach (array_keys($decoded) as $submittedKey) {
+                        if (! in_array((string) $submittedKey, $expectedKeys, true)) {
+                            $fail('Invalid statement key in matrix response.');
+
+                            return;
+                        }
+                    }
+
+                    $min = $scale['scale_min'] ?? 1;
+                    $max = $scale['scale_max'] ?? 5;
+
+                    foreach ($expectedKeys as $rowKey) {
+                        $hasKey = array_key_exists($rowKey, $decoded);
+                        $rowVal = $hasKey ? $decoded[$rowKey] : null;
+                        $isEmpty = $rowVal === null || (is_string($rowVal) && trim($rowVal) === '');
+
+                        if ($isEmpty) {
+                            if ($isRequired) {
+                                $fail('Please answer all statements in this matrix.');
+
+                                return;
+                            }
+                            continue;
+                        }
+
+                        if (! is_scalar($rowVal) || filter_var((string) $rowVal, FILTER_VALIDATE_INT) === false) {
+                            $fail('Matrix responses must be valid integer scale values.');
+
+                            return;
+                        }
+
+                        $intVal = (int) $rowVal;
+                        if ($intVal < $min || $intVal > $max) {
+                            $fail("Matrix responses must be between {$min} and {$max}.");
+
+                            return;
+                        }
+                    }
+                },
+            ];
+        }
+
+        $isExplicitChoice = in_array($item->response_type, ['multiple_choice', 'multiple_select'], true);
+
+        if (! $isExplicitChoice && $category->scale_type === 'numeric_scale' && $category->scale_min !== null && $category->scale_max !== null) {
             return [$requiredRule, $scalarCheck, 'integer', "min:{$category->scale_min}", "max:{$category->scale_max}"];
         }
 
@@ -751,6 +855,26 @@ class InventoryController extends Controller
 
     private function normalizeResponseValue(QuestionCategory $category, QuestionItem $item, mixed $value): string
     {
+        if ($item->isLikertMatrix()) {
+            $decoded = is_array($value)
+                ? $value
+                : (is_string($value) ? json_decode(trim($value), true) : null);
+
+            if (! is_array($decoded)) {
+                return '{}';
+            }
+
+            $ordered = [];
+            foreach ($item->matrixRows() as $row) {
+                $key = $row['key'];
+                if (array_key_exists($key, $decoded) && $decoded[$key] !== null && trim((string) $decoded[$key]) !== '') {
+                    $ordered[$key] = (string) (int) $decoded[$key];
+                }
+            }
+
+            return json_encode($ordered, JSON_UNESCAPED_UNICODE) ?: '{}';
+        }
+
         if (! $item->allowsMultiple($category)) {
             return (string) $value;
         }
