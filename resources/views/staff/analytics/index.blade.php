@@ -134,6 +134,49 @@
         </div>
     @endif
 
+    <!-- Institutional Reports Panel -->
+    @php
+        $institutionalReports = \App\Services\InstitutionalReportService::reportCatalog();
+    @endphp
+    <div class="bg-white rounded-2xl border border-border p-5 sm:p-6 shadow-xs mb-8">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+            <div>
+                <h3 class="text-base font-bold text-foreground">Institutional Reports</h3>
+                <p class="text-xs text-foreground/60 mt-0.5">
+                    Aggregate PDF and CSV exports scoped to your current filters and authorized schools. No individual student identities or responses are included.
+                </p>
+            </div>
+        </div>
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+            @foreach($institutionalReports as $reportKey => $reportInfo)
+                <div class="rounded-xl border border-border bg-surface-subtle/40 p-4 flex flex-col justify-between gap-4">
+                    <div>
+                        <h4 class="text-sm font-bold text-foreground">{{ $reportInfo['title'] }}</h4>
+                        <p class="text-xs text-foreground/60 mt-1">{{ $reportInfo['subtitle'] }}</p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <a href="{{ route('reports.export.pdf', array_merge(['reportType' => $reportKey], request()->query())) }}"
+                           data-confirm-password
+                           data-confirm-action="reports.export_pdf"
+                           data-confirm-title="Export {{ $reportInfo['title'] }} (PDF)"
+                           data-confirm-message="Enter your current password to download this aggregate institutional PDF report."
+                           class="btn-primary text-xs px-3 py-1.5 shadow-none">
+                            Export PDF
+                        </a>
+                        <a href="{{ route('reports.export.csv', array_merge(['reportType' => $reportKey], request()->query())) }}"
+                           data-confirm-password
+                           data-confirm-action="reports.export_csv"
+                           data-confirm-title="Export {{ $reportInfo['title'] }} (CSV)"
+                           data-confirm-message="Enter your current password to download this aggregate institutional CSV report."
+                           class="btn-secondary text-xs px-3 py-1.5 shadow-none">
+                            Export CSV
+                        </a>
+                    </div>
+                </div>
+            @endforeach
+        </div>
+    </div>
+
     <!-- Charts Grid -->
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
         <!-- Chart 1: DASS-21 Distribution -->

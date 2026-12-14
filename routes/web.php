@@ -12,6 +12,7 @@ use App\Http\Controllers\Staff\AssessmentScheduleController;
 use App\Http\Controllers\Staff\FlagSettingController;
 use App\Http\Controllers\Staff\FlaggedResponseController;
 use App\Http\Controllers\Staff\InstitutionController;
+use App\Http\Controllers\Staff\InstitutionalReportController;
 use App\Http\Controllers\Staff\InterpretationRangeController;
 use App\Http\Controllers\Staff\InventorySubmissionController;
 use App\Http\Controllers\Staff\QuestionBankController;
@@ -125,11 +126,17 @@ Route::middleware(['auth', 'verified', 'counselor_or_admin'])->group(function ()
     Route::get('/manage/students', [StudentController::class, 'index'])->name('staff.students.index');
     Route::get('/manage/students/{student}', [StudentController::class, 'show'])->name('staff.students.show');
 
-    // Analytics Dashboard
+    // Analytics Dashboard & Institutional Reports
     Route::get('/manage/analytics', [AnalyticsController::class, 'index'])->name('analytics.index');
     Route::get('/manage/analytics/export', [AnalyticsController::class, 'export'])
         ->middleware('confirm_action_password:analytics.export_csv')
         ->name('analytics.export');
+    Route::get('/manage/reports/{reportType}/pdf', [InstitutionalReportController::class, 'exportPdf'])
+        ->middleware('confirm_action_password:reports.export_pdf')
+        ->name('reports.export.pdf');
+    Route::get('/manage/reports/{reportType}/csv', [InstitutionalReportController::class, 'exportCsv'])
+        ->middleware('confirm_action_password:reports.export_csv')
+        ->name('reports.export.csv');
 
     // Counselor Self-Scoped Activity Timeline ("My activity")
     Route::get('/manage/my-activity', [ActivityLogController::class, 'myActivity'])->name('my-activity.index');

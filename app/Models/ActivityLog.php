@@ -277,6 +277,7 @@ class ActivityLog extends Model
         'inventory.reassessed' => 'Re-checked response quality',
         'inventory.exported_pdf' => 'Downloaded a student report',
         'report.analytics_exported' => 'Exported analytics summary',
+        'report.institutional_exported' => 'Exported institutional report',
         'flag.reviewed' => 'Marked a flagged response as reviewed',
         'flag.unreviewed' => 'Marked a flagged response as unreviewed',
         'flag_settings.updated' => 'Updated flag settings',
