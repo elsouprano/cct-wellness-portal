@@ -326,8 +326,8 @@ class ActivityLogTest extends TestCase
         $this->actingAs($this->admin)
             ->get(route('dashboard'))
             ->assertSee('Activity Logs')
-            ->assertSee('Guidance Director Portal')
-            ->assertDontSee('System Admin Portal');
+            ->assertSee('System Admin Portal')
+            ->assertDontSee('Guidance Director Portal');
     }
 
     public function test_activity_logs_are_append_only_xss_safe_and_idempotently_synced(): void

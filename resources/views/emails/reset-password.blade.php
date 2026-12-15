@@ -40,7 +40,7 @@
                         <td style="padding: 36px 32px 32px 32px;">
                             @php
                                 $portalTag = match ($user->role ?? 'student') {
-                                    'system_admin' => 'Guidance Director Portal',
+                                    'system_admin' => 'System Admin Portal',
                                     'guidance_counselor' => 'Guidance Associate Portal',
                                     default => 'Student Portal',
                                 };
