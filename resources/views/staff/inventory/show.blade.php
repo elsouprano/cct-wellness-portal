@@ -34,6 +34,41 @@
     }
 
     $guidance = $counselingGuidance ?? \App\Support\CounselingGuidanceHelper::summarize($submission);
+    $outcome = $guidance['assessment_outcome'] ?? \App\Support\CounselingGuidanceHelper::resolveAssessmentOutcome($submission);
+    $verification = $outcome['verification'];
+
+    $outcomeClasses = match ($outcome['tone']) {
+        'danger' => [
+            'container' => 'bg-destructive-subtle/75 border-destructive/40 border-l-4 border-l-destructive',
+            'icon_bg' => 'bg-destructive/15 text-destructive border-destructive/30',
+            'eyebrow' => 'text-destructive/85',
+            'title' => 'text-destructive',
+        ],
+        'warning' => [
+            'container' => 'bg-warning-subtle/75 border-warning-border border-l-4 border-l-warning',
+            'icon_bg' => 'bg-warning/20 text-warning-foreground border-warning-border',
+            'eyebrow' => 'text-warning-foreground/85',
+            'title' => 'text-warning-foreground',
+        ],
+        'success' => [
+            'container' => 'bg-success-subtle/75 border-success-border border-l-4 border-l-success',
+            'icon_bg' => 'bg-success/15 text-success-foreground border-success-border',
+            'eyebrow' => 'text-success-foreground/85',
+            'title' => 'text-success-foreground',
+        ],
+        default => [
+            'container' => 'bg-surface-subtle border-border border-l-4 border-l-muted-foreground',
+            'icon_bg' => 'bg-muted text-foreground border-border',
+            'eyebrow' => 'text-muted-foreground',
+            'title' => 'text-foreground',
+        ],
+    };
+
+    $verificationBadgeVariant = match ($verification['tone']) {
+        'warning' => 'warning',
+        'success' => 'success',
+        default => 'neutral',
+    };
 @endphp
 
 <x-staff-layout :full-width="true" :compact-chrome="true">
@@ -215,6 +250,72 @@
             </div>
         </div>
 
+        <!-- Prominent Overall Assessment Outcome Banner & Separate Response Verification Status -->
+        <section aria-label="Overall Assessment Outcome"
+                 data-testid="assessment-outcome-banner"
+                 data-outcome-state="{{ $outcome['state'] }}"
+                 class="rounded-token-lg border shadow-2xs overflow-hidden {{ $outcomeClasses['container'] }}">
+            <div class="p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <!-- Primary Assessment Outcome -->
+                <div class="flex items-start gap-3.5 min-w-0 flex-1">
+                    <div class="w-10 h-10 rounded-full border shrink-0 inline-flex items-center justify-center mt-0.5 {{ $outcomeClasses['icon_bg'] }}" aria-hidden="true">
+                        <x-icon :name="$outcome['icon']" class="w-5 h-5" />
+                    </div>
+                    <div class="min-w-0 flex-1 space-y-1">
+                        <p class="text-[11px] font-bold uppercase tracking-wider {{ $outcomeClasses['eyebrow'] }}">
+                            Overall Assessment Outcome
+                        </p>
+                        <h2 class="font-heading font-bold text-lg sm:text-xl leading-snug {{ $outcomeClasses['title'] }}">
+                            {{ $outcome['label'] }}
+                        </h2>
+                        <p class="text-xs sm:text-sm text-foreground/90 leading-relaxed">
+                            {{ $outcome['explanation'] }}
+                        </p>
+                        @if($outcome['state'] === 'review_required' && !empty($outcome['review_items']))
+                            <div class="flex flex-wrap items-center gap-1.5 pt-1" data-testid="assessment-review-items">
+                                <span class="text-[11px] font-bold uppercase tracking-wider text-warning-foreground/85 mr-1">Requires Review:</span>
+                                @foreach($outcome['review_items'] as $reviewItem)
+                                    <span class="inline-flex items-center px-2 py-0.5 rounded-token-sm bg-surface/90 border border-warning-border text-xs font-semibold text-foreground">
+                                        {{ $reviewItem }}
+                                    </span>
+                                @endforeach
+                            </div>
+                        @endif
+                        <p class="text-[11px] text-foreground/70 pt-0.5">
+                            {{ $outcome['advisory_note'] }}
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Separate Response-Quality Verification Indicator -->
+                <div data-testid="response-verification-status"
+                     data-verification-state="{{ $verification['state'] }}"
+                     class="lg:w-80 shrink-0 rounded-token-md bg-surface/95 border border-border p-3.5 space-y-1.5 shadow-2xs">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                            Response Verification
+                        </span>
+                        <x-badge :variant="$verificationBadgeVariant" :icon="$verification['is_pending'] ? 'exclamation-triangle' : ($verification['tone'] === 'success' ? 'check-circle' : 'information-circle')">
+                            {{ $verification['label'] }}
+                        </x-badge>
+                    </div>
+                    <p class="text-xs text-muted-foreground leading-relaxed">
+                        {{ $verification['summary'] }}
+                    </p>
+                    @if($verification['is_pending'])
+                        <div class="pt-1">
+                            <button type="button"
+                                    @click="selectMainTab('overview'); $nextTick(() => document.getElementById('response-quality-section')?.scrollIntoView({ behavior: 'smooth', block: 'center' }))"
+                                    class="text-xs font-semibold text-primary hover:underline inline-flex items-center gap-1 cursor-pointer">
+                                <span>Review quality indicators</span>
+                                <x-icon name="arrow-right" class="w-3.5 h-3.5" />
+                            </button>
+                        </div>
+                    @endif
+                </div>
+            </div>
+        </section>
+
         <!-- PANEL 1: OVERVIEW & COUNSELING GUIDANCE -->
         <div role="tabpanel"
              aria-labelledby="tab-overview"
@@ -223,7 +324,16 @@
              @beforematch="selectMainTab('overview')">
             <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
 
-                <!-- LEFT COLUMN (xl:col-span-5): COUNSELING GUIDANCE + RESPONSE QUALITY -->
+                <!-- PRIMARY SCORES COLUMN (xl:col-span-7): INSTRUMENT SCORES & INTERPRETATIONS -->
+                <div class="xl:col-span-7">
+                    @include('staff.partials._assessment_scores_summary', [
+                        'scores' => $sortedScores,
+                        'inventoryConfig' => $inventoryConfig,
+                        'title' => 'Assessment Scores & Interpretations',
+                    ])
+                </div>
+
+                <!-- SECONDARY COLUMN (xl:col-span-5): COUNSELING GUIDANCE + RESPONSE QUALITY VERIFICATION -->
                 <div class="xl:col-span-5 space-y-5">
                     <!-- Card 1: Actionable Counseling Interpretation -->
                     <div class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4">
@@ -247,7 +357,7 @@
                     </div>
 
                     <!-- Card 2: Response Quality Assessment -->
-                    <div class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4">
+                    <div id="response-quality-section" class="bg-surface rounded-token-lg border border-border p-5 sm:p-6 shadow-2xs space-y-4 scroll-mt-4">
                         <div class="pb-3 border-b border-border">
                             <h3 class="font-heading font-bold text-base sm:text-lg text-foreground">Response Quality Assessment</h3>
                             <p class="text-xs text-muted-foreground mt-0.5">Checks response pacing, variety, and consistency (not a psychological diagnosis).</p>
@@ -437,15 +547,6 @@
                             </details>
                         @endif
                     </div>
-                </div>
-
-                <!-- RIGHT COLUMN (xl:col-span-7): GROUPED ASSESSMENT SCORES -->
-                <div class="xl:col-span-7">
-                    @include('staff.partials._assessment_scores_summary', [
-                        'scores' => $sortedScores,
-                        'inventoryConfig' => $inventoryConfig,
-                        'title' => 'Assessment Scores & Interpretations',
-                    ])
                 </div>
             </div>
         </div>
